@@ -425,11 +425,14 @@ function renderSection() {
   // inside air
   s += poly([[I.y1, 0], [I.y2, 0], [I.y2, ceilLin(I.y2)], [I.y1, ceilLin(I.y1)]], 'sec-air');
 
-  // loft headroom shading
+  // loft headroom shading (faint when the cut line misses that loft)
   const L = lofts();
+  const inCut = (l) => { const b = aabb(bodyPoly(l)); return cutX >= b.x1 - 1 && cutX <= b.x2 + 1; };
+  const LC = L.filter(inCut);
   for (const l of L) {
     const b = aabb(bodyPoly(l)), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
     const { cuts, lines } = hrCuts(a, c, loftZ);
+    s += `<g class="${inCut(l) ? '' : 'sec-far'}">`;
     for (let i = 0; i < cuts.length - 1; i++) {
       const u1 = cuts[i], u2 = cuts[i + 1];
       s += poly([[u1, loftZ], [u2, loftZ], [u2, ceilLin(u2)], [u1, ceilLin(u1)]], hrClass(ceilLin((u1 + u2) / 2) - loftZ));
@@ -438,6 +441,7 @@ function renderSection() {
       const up = ceilLin(a) > ceilLin(c) ? [a, y] : [y, c];
       s += `<line class="hr-line" x1="${r0(up[0])}" y1="${Y(loftZ + thr)}" x2="${r0(up[1])}" y2="${Y(loftZ + thr)}"/>`;
     }
+    s += '</g>';
   }
 
   // furniture, nearest the cut line drawn solid, the rest faint
@@ -488,7 +492,7 @@ function renderSection() {
   s += drawWalls('ground', 0) + drawItems('ground', 0);
   for (const l of L) {
     const b = aabb(bodyPoly(l)), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
-    s += `<rect class="sec-slab" x="${r0(a)}" y="${Y(loftZ)}" width="${r0(c - a)}" height="${LOFT_STRUCT}"/>`;
+    s += `<rect class="sec-slab${inCut(l) ? '' : ' sec-far'}" x="${r0(a)}" y="${Y(loftZ)}" width="${r0(c - a)}" height="${LOFT_STRUCT}"/>`;
   }
   s += drawWalls('loft', loftZ) + drawItems('loft', loftZ);
 
@@ -509,20 +513,20 @@ function renderSection() {
 
   // people for scale
   s += person(I.y1 + 1300, 0, false);
-  if (L.length) {
-    const b = aabb(bodyPoly(L[0])), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
+  if (LC.length) {
+    const b = aabb(bodyPoly(LC[0])), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
     s += person((a + c) / 2 - 200, loftZ, true);
   }
 
   // dimensions
   const cv = ceilLin(I.y1), cf = ceilLin(I.y2);
-  const under = (u) => L.some((l) => { const lb = aabb(bodyPoly(l)); return u >= lb.y1 && u <= lb.y2; });
+  const under = (u) => LC.some((l) => { const lb = aabb(bodyPoly(l)); return u >= lb.y1 && u <= lb.y2; });
   const vu = I.y1 + 250, fu = I.y2 - 250;
   if (under(vu)) { s += vdim(vu, 0, loftZ - LOFT_STRUCT, `${loftZ - LOFT_STRUCT}`, 'dist') + vdim(vu, loftZ, cv, `${r0(cv - loftZ)}`, 'dist'); }
   else s += vdim(vu, 0, cv, `${r0(cv)}`, 'dist');
   if (under(fu)) { s += vdim(fu, 0, loftZ - LOFT_STRUCT, `${loftZ - LOFT_STRUCT}`, 'dist') + vdim(fu, loftZ, cf, `${r0(cf - loftZ)}`, 'dist'); }
   else s += vdim(fu, 0, cf, `${r0(cf)}`, 'dist');
-  for (const l of L) {
+  for (const l of LC) {
     const b = aabb(bodyPoly(l));
     for (const e of [b.y1, b.y2]) {
       if (e <= I.y1 + 300 || e >= I.y2 - 300) continue;
@@ -791,8 +795,13 @@ function renderProps() {
     h += `<div class="grid2">${num('Width', 'w', it.w)}${num('Rotation °', 'rot', it.rot, 90)}${num('Centre X', 'x', it.x)}${num('Centre Y', 'y', it.y)}</div>`;
     const [sill, head] = openZ(it);
     h += `<div class="grid2" style="margin-top:8px">${num(level === 'loft' ? 'Sill above loft floor' : 'Sill height', 'sill', sill, 50)}${num(level === 'loft' ? 'Head above loft floor' : 'Head height', 'head', head, 50)}</div>`;
-    const avail = ceilingAt(it.y) - (level === 'loft' ? S().loftZ : 0) - 150;
-    if (head > avail) h += `<p class="note warn">The head is higher than the ceiling allows here: about ${r0(avail)} mm max, leaving 150 mm for a lintel.</p>`;
+    const [fx0, fy0] = rotV(0, 1, it.rot || 0);
+    const underLoft = level === 'ground' && lofts().some((l) => {
+      const b = aabb(bodyPoly(l));
+      return [1, -1].some((k) => { const px = it.x + fx0 * it.d * k, py = it.y + fy0 * it.d * k; return px > b.x1 && px < b.x2 && py > b.y1 && py < b.y2; });
+    });
+    const avail = (underLoft ? S().loftZ - LOFT_STRUCT : ceilingAt(it.y) - (level === 'loft' ? S().loftZ : 0)) - 100;
+    if (head > avail) h += `<p class="note warn">The head is higher than the ceiling allows here: about ${r0(avail)} mm max, leaving 100 mm for a lintel.</p>`;
     else h += `<p class="tip">Up to ~${r0(avail)} mm head height fits under the ceiling at this wall.</p>`;
     h += `<div class="btnrow">${it.type === 'door' ? '<button data-act="flip">Flip hinge</button><button data-act="side">Swing other side</button>' : ''}</div>`;
     h += `<p class="tip">Drag it along a wall: it snaps to external and interior walls.</p>`;
@@ -1304,45 +1313,52 @@ function exampleState() {
   const makeItemFor = (def, x, y) => {
     const prev = state; state = s; const it = makeItem(def, x, y); state = prev; return it;
   };
+  // Roof high on the forest side: tall kitchen window into the trees, standing room over the loft bed.
+  Object.assign(s.settings, { roofHigh: 'forest', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 5400 });
+  const win = (name, x, y, rot, sill, head, label) => ({ ...F('window', name, x, y, rot), sill, head, ...(label ? { label } : {}) });
   s.levels.ground = [
-    // bathroom in the back-left corner (forest side)
-    { id: uid(), type: 'wall', x1: 2350, y1: 3600, x2: 2350, y2: 5850, t: 90 },
-    { id: uid(), type: 'wall', x1: 150, y1: 3645, x2: 2305, y2: 3645, t: 90 },
-    F('shower', 'Shower 900×900', 600, 5400, 180),
-    F('toilet', 'Toilet', 1500, 5500, 180),
-    F('vanity', 'Vanity 600', 2080, 4250, 90),
-    { ...F('swing', 'Door 720', 1000, 3645, 0), d: 90, label: 'Door 720' },
-    F('window', 'Window 600', 1650, 5925, 180),
-    // kitchen along the forest wall
-    F('sink', 'Sink unit 800', 2795, 5550, 180),
-    { ...F('bench', 'Bench 600', 3695, 5550, 180), w: 1000 },
-    F('cooktop', 'Cooktop + oven 600', 4495, 5550, 180),
-    F('fridge', 'Fridge (tall) 600', 5095, 5510, 180),
-    F('window', 'Window 1200', 3495, 5925, 180),
-    // stair up to the loft along the right-hand wall
-    F('washer', null, 5695, 5550, 180),
-    F('pantry', null, 6295, 5550, 180),
-    // ladder leaning on the loft edge, top at the gap in the loft rail
-    F('ladder', null, 6400, 2900, 180),
-    // entry door on the right (6 m) wall
-    F('swing', 'Door 820', 6925, 1400, 90, { label: 'Entry door' }),
-    // living space facing the view
-    F('slider', 'Sliding glass door 2400', 3500, 75, 0),
-    F('window', 'Window 1800', 1250, 75, 0),
-    F('window', 'Window 1200', 5750, 75, 0),
+    // bathroom under the loft, forest-side corner
+    { id: uid(), type: 'wall', x1: 3845, y1: 3600, x2: 3845, y2: 5850, t: 90 },
+    { id: uid(), type: 'wall', x1: 3890, y1: 3645, x2: 6850, y2: 3645, t: 90 },
+    F('shower', 'Shower 900×900', 6400, 5400, 180),
+    F('toilet', 'Toilet', 5300, 5500, 180),
+    F('vanity', 'Vanity 900', 4500, 3920, 0),
+    F('washer', null, 4190, 5550, 180),
+    { ...F('swing', 'Door 720', 6000, 3645, 0), d: 90, label: 'Bathroom door' },
+    win('Window 600', 5300, 5925, 180, 1500, 2050, 'Bathroom window'),
+    // kitchen along the forest wall, open to the high side of the roof
+    F('fridge', 'Fridge (tall) 600', 450, 5510, 180),
+    { ...F('bench', 'Bench 600', 1250, 5550, 180), w: 1000 },
+    F('sink', 'Sink unit 800', 2150, 5550, 180),
+    F('cooktop', 'Cooktop + oven 600', 2850, 5550, 180),
+    F('bench', 'Bench 600', 3450, 5550, 180),
+    { ...win('Picture window 2400', 1950, 5925, 180, 1050, 3600), label: 'Big forest window' },
+    // living area facing the view
+    F('slider', 'Sliding glass door 2400', 1900, 75, 0),
     F('window', 'Window 1200', 75, 2000, 270),
-    F('sofa', 'Sofa 3-seat', 2400, 2600, 180),
-    F('coffee', 'Coffee table', 2400, 1450, 0),
-    F('stove', 'Wood stove', 575, 1100, 270),
-    F('table', 'Dining table (4)', 4900, 1400, 0),
-    F('chair', 'Chair', 4600, 800, 0), F('chair', 'Chair', 5200, 800, 0),
-    F('chair', 'Chair', 4600, 2000, 180), F('chair', 'Chair', 5200, 2000, 180),
+    F('sofa', 'Sofa 3-seat', 1800, 2300, 180),
+    F('coffee', 'Coffee table', 1800, 1150, 0),
+    F('stove', 'Wood stove', 575, 1000, 270),
+    F('roundtable', null, 1200, 3800, 0),
+    F('chair', 'Chair', 550, 3800, 270), F('chair', 'Chair', 1850, 3800, 90),
+    // ladder up to the loft edge
+    F('ladder', null, 3250, 3600, 90),
+    // under the loft on the view side: entry, dining, pantry
+    F('swing', 'Door 820', 6925, 1400, 90, { label: 'Entry door' }),
+    F('window', 'Window 1800', 5000, 75, 0),
+    F('table', 'Dining table (4)', 5000, 1300, 0),
+    F('chair', 'Chair', 4700, 700, 0), F('chair', 'Chair', 5300, 700, 0),
+    F('chair', 'Chair', 4700, 1900, 180), F('chair', 'Chair', 5300, 1900, 180),
+    F('pantry', null, 4300, 3300, 180),
   ];
   s.levels.loft = [
-    { ...F('loftfloor', null, 3500, 4650, 0), w: 6700, d: 2400 },
-    { id: uid(), type: 'wall', x1: 150, y1: 3475, x2: 5950, y2: 3475, t: 50 },
-    { ...F('bed', 'Queen bed', 1165, 4650, 270), clr: { f: 500, s: 300, b: 0 } },
-    { ...F('unit', 'Drawers', 3600, 5625, 180), w: 1800, h: 500, label: 'Low storage' },
+    { ...F('loftfloor', null, 5325, 3000, 0), w: 3050, d: 5700 },
+    { id: uid(), type: 'wall', x1: 3825, y1: 150, x2: 3825, y2: 3300, t: 50 },
+    { id: uid(), type: 'wall', x1: 3825, y1: 3900, x2: 3825, y2: 5850, t: 50 },
+    // bed in the high corner, head on the side wall, alongside a low forest window
+    { ...F('bed', 'Queen bed', 5835, 5085, 90), clr: { f: 500, s: 0, b: 0 } },
+    win('Window 1800', 5835, 5925, 180, 400, 1500, 'Low bed window'),
+    { ...F('unit', 'Drawers', 5400, 375, 0), w: 1800, h: 500, label: 'Low storage' },
   ];
   return s;
 }
