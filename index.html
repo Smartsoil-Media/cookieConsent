@@ -1,82 +1,174 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <link rel="stylesheet" href="index.css" />
-    <meta charset="UTF-8" />
-    <meta http-equiv="X-UA-Compatible" content="IE=edge" />
-    <meta
-      name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=0"
-    />
-    <title>Cookie Consent</title>
-  </head>
-  <body>
-    <main>
-      <section class="section-container">
-        <h1 id="changing-header-text">
-          This is the most important thing you will ever read!
-        </h1>
-
-        <ul>
-          <li class="li-green">💰 Land a job with a 6 figure salary</li>
-          <li class="li-yellow">💻 Master JavaScript in 3 hours</li>
-          <li class="li-blue">⚛️ Learn React in 10 minutes</li>
-          <li class="li-pink">☕ Be a NodeJS Dev by lunchtime</li>
-        </ul>
-
-        <h3>
-          My subliminal learning technique worked for Mark Zuckerberg and Albert
-          Einstein, and it can work for you!
-        </h3>
-        <img src="images/bugatti.jpg" />
-        <p>
-          Want a great job in tech? Want a six-figure salary? Then you have come
-          to the right place. I am going to tell you all you need to know to get
-          all of that and much more, without you lifting a finger. You can learn
-          passively. Just sit back, close your eyes, and let the sound of my
-          voice make the code sink deep into your brain.
-        </p>
-      </section>
-    </main>
-    <div class="modal" id="modal">
-      <div class="close-modal-btn-container">
-        <button class="modal-close-btn" id="modal-close-btn" disabled>X</button>
-      </div>
-      <div class="modal-inner" id="modal-inner">
-        <h2 id="main-title">We ❤️ Your Data!</h2>
-        <p class="modal-text" id="modal-text">
-          We have a strict policy on tracking and spamming: we'll definitely
-          track you, and we'll definitely spam you. To use this site, enter your
-          name and email address and accept our ridiculous terms and conditions.
-        </p>
-        <form action="#" id="consent-form">
-          <input
-            type="text"
-            name="user-name"
-            id="user-name"
-            placeholder="Idiota Hominem"
-            required
-          />
-          <input
-            type="email"
-            name="email-input"
-            id="email-input"
-            placeholder="gibmeyourdata@gmail.com"
-            required
-          />
-          <div class="button-container" id="button-container">
-            <button class="button-31" type="submit" id="accept-btn">
-              Accept
-            </button>
-            <button class="button-31" type="button" id="decline-btn">
-              Decline
-            </button>
-          </div>
-        </form>
-      </div>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tiny Home Planner</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="brand">⌂ Tiny Home Planner</div>
+  <div class="seg" id="levels">
+    <button data-level="ground">Ground</button>
+    <button data-level="loft">Loft</button>
+    <button data-level="section" title="Side-on cut through the house">Section</button>
+  </div>
+  <div class="seg" id="tools">
+    <button data-tool="select" title="Select / move (V)">Select</button>
+    <button data-tool="wall" title="Draw interior wall (W)">Wall</button>
+    <button data-tool="measure" title="Add a dimension (M)">Measure</button>
+  </div>
+  <div class="seg">
+    <button id="undo" title="Undo (Ctrl+Z)">↶</button>
+    <button id="redo" title="Redo (Ctrl+Y)">↷</button>
+    <button id="fit" title="Fit plan to screen (F)">Fit</button>
+  </div>
+  <div class="toggles">
+    <label><input type="checkbox" id="tClear" checked> Clearances</label>
+    <label><input type="checkbox" id="tDist" checked> Distances</label>
+    <label><input type="checkbox" id="tLabels" checked> Labels</label>
+    <label><input type="checkbox" id="tGrid" checked> Grid</label>
+    <label><input type="checkbox" id="tGhost" checked> Other level</label>
+  </div>
+  <details class="menu">
+    <summary>File ▾</summary>
+    <div class="menu-body">
+      <button id="mNew">New blank plan</button>
+      <button id="mExample">Load example layout</button>
+      <hr>
+      <button id="mExport">Export plan (.json)</button>
+      <button id="mImport">Import plan (.json)</button>
+      <button id="mPng">Save image (.png)</button>
+      <button id="mPrint">Print</button>
     </div>
+  </details>
+</header>
 
-    <script src="index.js
-    "></script>
-  </body>
+<main>
+  <aside id="lib">
+    <input id="libSearch" type="search" placeholder="Search objects…">
+    <div id="libList"></div>
+    <p class="tip">Click an object to add it, or drag it onto the plan.</p>
+  </aside>
+
+  <div id="stage">
+    <svg id="plan" xmlns="http://www.w3.org/2000/svg">
+      <style>
+        * { vector-effect: non-scaling-stroke; }
+        text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+        .floor { fill: #fff; }
+        .extwall { fill: #2b2f36; }
+        .wall-int { fill: #4a505c; }
+        .grid-minor { stroke: #eef0f3; stroke-width: 1; }
+        .grid-major { stroke: #dfe3e8; stroke-width: 1; }
+        .f { stroke: #3b4150; stroke-width: 1.2; }
+        .ln { fill: none; stroke: #3b4150; stroke-width: 1; }
+        .thin { stroke-width: .6; }
+        .dash { stroke-dasharray: 4 3; }
+        .hit { fill: transparent; stroke: none; }
+        .solid { fill: #3b4150; }
+        .cut { fill: #fff; stroke: none; }
+        .leaf { stroke: #3b4150; stroke-width: 2; }
+        .glass { fill: #e3f1fb; stroke: #4a90c2; stroke-width: 1.2; }
+        .c-bath { fill: #dcecfb; } .c-kitchen { fill: #fdebd3; } .c-living { fill: #e5f3dc; }
+        .c-sleep { fill: #ece2f6; } .c-stairs { fill: #e6e9ee; } .c-utility { fill: #f4f4f4; }
+        .loft { fill: url(#hatch); stroke: #8a6d3b; stroke-width: 1.2; }
+        .loft-ghost { fill: none; stroke: #8a6d3b; stroke-width: 1.5; stroke-dasharray: 10 6; }
+        .bad .f, .bad .loft { fill: #fde2e2 !important; stroke: #d92d20; stroke-width: 2; }
+        .clr { fill: rgba(37,99,235,.07); stroke: rgba(37,99,235,.45); stroke-width: 1; stroke-dasharray: 3 3; }
+        .clr.warn { fill: rgba(245,158,11,.22); stroke: #d97706; }
+        .label { font-size: 110px; fill: #1f2430; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 3px; pointer-events: none; }
+        .dim line, .dim path { stroke: #c2410c; stroke-width: 1; fill: none; }
+        .dim text { font-size: 105px; fill: #c2410c; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
+        .dist line { stroke: #0f766e; stroke-width: 1; stroke-dasharray: 5 3; }
+        .dist text { font-size: 100px; fill: #0f766e; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #fff; stroke-width: 4px; font-weight: 600; }
+        .odim line { stroke: #6b7280; stroke-width: 1; }
+        .odim text { font-size: 130px; fill: #374151; text-anchor: middle; dominant-baseline: central; }
+        .side-label { font-size: 200px; font-weight: 700; letter-spacing: 40px; text-anchor: middle; dominant-baseline: central; }
+        .view-label { fill: #1d6fa5; } .forest-label { fill: #2f6b31; }
+        .tree { fill: #6fa36a; opacity: .55; }
+        .sel-box { fill: none; stroke: #2563eb; stroke-width: 1.5; stroke-dasharray: 6 4; pointer-events: none; }
+        .handle { fill: #fff; stroke: #2563eb; stroke-width: 2; cursor: pointer; }
+        .handle.rot { fill: #2563eb; }
+        .sel .f, .sel .wall-int { stroke: #2563eb; stroke-width: 2; }
+        .wall-int.sel { fill: #2563eb; }
+        .preview { fill: rgba(37,99,235,.35); stroke: #2563eb; }
+        .ghost { opacity: .22; pointer-events: none; }
+        .scalebar rect { stroke: #374151; stroke-width: 1; }
+        .scalebar text { font-size: 110px; fill: #374151; text-anchor: middle; }
+        .hr-low { fill: rgba(220,38,38,.14); } .hr-mid { fill: rgba(245,158,11,.2); } .hr-ok { fill: rgba(22,163,74,.14); }
+        .hr-line { stroke: #b45309; stroke-width: 1.2; stroke-dasharray: 8 5; fill: none; }
+        .hr-text { font-size: 100px; fill: #92400e; paint-order: stroke; stroke: #fff; stroke-width: 3px; font-weight: 600; }
+        .ceil-text { font-size: 110px; fill: #6b7280; text-anchor: middle; }
+        .cutline { stroke: #7c3aed; stroke-width: 1.2; stroke-dasharray: 14 6 3 6; }
+        .cut-tag { font-size: 150px; font-weight: 700; fill: #7c3aed; text-anchor: middle; dominant-baseline: central; }
+        .sec-cut { fill: #3b4150; } .sec-roof { fill: #4b5260; } .sec-floor { fill: #5a3e2b; }
+        .sec-slab { fill: #c9a66b; stroke: #8a6d3b; stroke-width: 1; }
+        .sec-air { fill: #fff; } .sec-ground { stroke: #6b5b3e; stroke-width: 2; }
+        .sec-earth { fill: #e7e2d6; } .sec-pier { fill: #9ca3af; }
+        .sec-beyond { fill: rgba(59,65,80,.08); stroke: #9aa1ad; stroke-width: 1; }
+        .sec-near { opacity: .9; } .sec-far { opacity: .22; }
+        .person { fill: none; stroke: #1f2430; stroke-width: 2.2; stroke-linecap: round; }
+        .person-head { fill: #1f2430; }
+        .trunk { stroke: #6b5b3e; stroke-width: 3; }
+        .sec-small { font-size: 95px; fill: #374151; text-anchor: middle; paint-order: stroke; stroke: rgba(255,255,255,.8); stroke-width: 3px; }
+        .title-txt { font-size: 170px; font-weight: 700; fill: #1f2430; }
+      </style>
+      <defs>
+        <pattern id="hatch" patternUnits="userSpaceOnUse" width="150" height="150" patternTransform="rotate(45)">
+          <rect width="150" height="150" fill="#f6eedd"/>
+          <line x1="0" y1="0" x2="0" y2="150" stroke="#d8c39a" stroke-width="1"/>
+        </pattern>
+        <linearGradient id="viewGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stop-color="#cfe6f7" stop-opacity="0"/>
+          <stop offset="1" stop-color="#cfe6f7"/>
+        </linearGradient>
+      </defs>
+      <g id="root"></g>
+    </svg>
+    <div id="hint"></div>
+  </div>
+
+  <aside id="props">
+    <h3 id="propTitle">Nothing selected</h3>
+    <div id="propBody"></div>
+    <details id="settingsBox">
+      <summary>House settings</summary>
+      <div class="grid2">
+        <label>Length (view side) mm<input type="number" id="sW" step="50"></label>
+        <label>Depth mm<input type="number" id="sD" step="50"></label>
+        <label>External wall mm<input type="number" id="sT" step="10"></label>
+        <label>Snap grid mm<input type="number" id="sG" step="10"></label>
+      </div>
+      <p class="tip">Size is measured to the outside of the walls.</p>
+      <p class="tip" style="margin-bottom:6px"><b>Skillion roof</b> (inside heights, floor to ceiling)</p>
+      <div class="grid2">
+        <label>High side<select id="sRH"><option value="view">View side</option><option value="forest">Forest side</option></select></label>
+        <label>Ceiling at high wall<input type="number" id="sHH" step="50"></label>
+        <label>Ceiling at low wall<input type="number" id="sHL" step="50"></label>
+        <label>Loft floor height<input type="number" id="sLZ" step="50"></label>
+      </div>
+      <p class="tip">Loft floor height = ground floor to the top of the loft floor. The loft structure is assumed to be 200 mm deep.</p>
+    </details>
+    <details>
+      <summary>Shortcuts</summary>
+      <ul class="keys">
+        <li><b>V / W / M</b> select · wall · measure</li>
+        <li><b>R</b> rotate 90° (Shift+R back)</li>
+        <li><b>Del</b> delete · <b>Ctrl+D</b> duplicate</li>
+        <li><b>Arrows</b> nudge by grid (Shift = 10 mm)</li>
+        <li><b>Ctrl+Z / Ctrl+Y</b> undo / redo</li>
+        <li><b>Alt</b> while dragging = no snapping</li>
+        <li><b>Shift</b> while drawing a wall = any angle</li>
+        <li><b>Scroll</b> zoom · drag empty space to pan</li>
+      </ul>
+    </details>
+  </aside>
+</main>
+
+<footer id="status"></footer>
+<input type="file" id="importFile" accept=".json,application/json" hidden>
+<script src="app.js"></script>
+</body>
 </html>
