@@ -10,6 +10,7 @@ header {
   padding: 8px 12px; background: #1f2430; color: #fff;
 }
 .brand { font-weight: 700; font-size: 16px; margin-right: 6px; }
+.brand .ver { font-size: 11px; font-weight: 500; color: #9aa3b2; margin-left: 4px; }
 .seg { display: inline-flex; border-radius: 8px; overflow: hidden; border: 1px solid #3c4250; }
 .seg button, .menu summary {
   background: #2b303b; color: #e6e8ec; border: 0; padding: 6px 11px; cursor: pointer; font: inherit;
