@@ -12,6 +12,7 @@
   <div class="seg" id="levels">
     <button data-level="ground">Ground</button>
     <button data-level="loft">Loft</button>
+    <button data-level="section" title="Side-on cut through the house">Section</button>
   </div>
   <div class="seg" id="tools">
     <button data-tool="select" title="Select / move (V)">Select</button>
@@ -96,6 +97,22 @@
         .ghost { opacity: .22; pointer-events: none; }
         .scalebar rect { stroke: #374151; stroke-width: 1; }
         .scalebar text { font-size: 110px; fill: #374151; text-anchor: middle; }
+        .hr-low { fill: rgba(220,38,38,.14); } .hr-mid { fill: rgba(245,158,11,.2); } .hr-ok { fill: rgba(22,163,74,.14); }
+        .hr-line { stroke: #b45309; stroke-width: 1.2; stroke-dasharray: 8 5; fill: none; }
+        .hr-text { font-size: 100px; fill: #92400e; paint-order: stroke; stroke: #fff; stroke-width: 3px; font-weight: 600; }
+        .ceil-text { font-size: 110px; fill: #6b7280; text-anchor: middle; }
+        .cutline { stroke: #7c3aed; stroke-width: 1.2; stroke-dasharray: 14 6 3 6; }
+        .cut-tag { font-size: 150px; font-weight: 700; fill: #7c3aed; text-anchor: middle; dominant-baseline: central; }
+        .sec-cut { fill: #3b4150; } .sec-roof { fill: #4b5260; } .sec-floor { fill: #5a3e2b; }
+        .sec-slab { fill: #c9a66b; stroke: #8a6d3b; stroke-width: 1; }
+        .sec-air { fill: #fff; } .sec-ground { stroke: #6b5b3e; stroke-width: 2; }
+        .sec-earth { fill: #e7e2d6; } .sec-pier { fill: #9ca3af; }
+        .sec-beyond { fill: rgba(59,65,80,.08); stroke: #9aa1ad; stroke-width: 1; }
+        .sec-near { opacity: .9; } .sec-far { opacity: .22; }
+        .person { fill: none; stroke: #1f2430; stroke-width: 2.2; stroke-linecap: round; }
+        .person-head { fill: #1f2430; }
+        .trunk { stroke: #6b5b3e; stroke-width: 3; }
+        .sec-small { font-size: 95px; fill: #374151; text-anchor: middle; paint-order: stroke; stroke: rgba(255,255,255,.8); stroke-width: 3px; }
         .title-txt { font-size: 170px; font-weight: 700; fill: #1f2430; }
       </style>
       <defs>
@@ -125,6 +142,14 @@
         <label>Snap grid mm<input type="number" id="sG" step="10"></label>
       </div>
       <p class="tip">Size is measured to the outside of the walls.</p>
+      <p class="tip" style="margin-bottom:6px"><b>Skillion roof</b> (inside heights, floor to ceiling)</p>
+      <div class="grid2">
+        <label>High side<select id="sRH"><option value="view">View side</option><option value="forest">Forest side</option></select></label>
+        <label>Ceiling at high wall<input type="number" id="sHH" step="50"></label>
+        <label>Ceiling at low wall<input type="number" id="sHL" step="50"></label>
+        <label>Loft floor height<input type="number" id="sLZ" step="50"></label>
+      </div>
+      <p class="tip">Loft floor height = ground floor to the top of the loft floor. The loft structure is assumed to be 200 mm deep.</p>
     </details>
     <details>
       <summary>Shortcuts</summary>
