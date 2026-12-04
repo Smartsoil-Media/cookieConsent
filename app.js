@@ -104,7 +104,7 @@ const isOpening = (it) => it.type === 'door' || it.type === 'win';
 function blankState() {
   return normalize({ version: 1, settings: { W: 7000, D: 6000, t: 150, grid: 50 }, levels: { ground: [], loft: [] } });
 }
-const ROOF_DEFAULTS = { roofHigh: 'view', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 3500 };
+const ROOF_DEFAULTS = { roofHigh: 'view', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 3500, cutY: 3000, secAxis: 'a' };
 function normalize(st) {
   st.settings = { ...ROOF_DEFAULTS, ...st.settings };
   st.levels.ground ||= []; st.levels.loft ||= [];
@@ -176,7 +176,7 @@ function analyse(lv = level) {
       if (outside(P, I)) bad.add(it.id);
       if (!['stair', 'ladder', 'spiral'].includes(it.kind)) {
         const bb = aabb(P), base = lv === 'loft' ? S().loftZ : 0;
-        let ceil = Math.min(ceilingAt(bb.y1), ceilingAt(bb.y2));
+        let ceil = Math.min(...bbCeil(bb));
         if (lv === 'ground' && lofts().some((l) => overlap(P, bodyPoly(l)))) ceil = Math.min(ceil, S().loftZ - LOFT_STRUCT);
         if (base + itemH(it) > ceil + 1) { bad.add(it.id); tall.add(it.id); }
       }
@@ -323,29 +323,35 @@ const HEIGHTS = {
 const itemH = (it) => it.h ?? HEIGHTS[it.kind] ?? 800;
 const openZ = (it) => [it.sill ?? (it.type === 'door' ? 0 : 900), it.head ?? 2100];
 
-// inside ceiling height at distance y from the outside of the view wall (linear skillion, unclamped)
-function ceilLin(y) {
-  const I = inner(), st = S(), f = (y - I.y1) / (I.y2 - I.y1);
-  return st.roofHigh === 'view' ? st.hHigh + (st.hLow - st.hHigh) * f : st.hLow + (st.hHigh - st.hLow) * f;
+// Skillion roof: the ceiling rises in a straight line from the low wall to the high wall.
+// roofHigh names the high wall: view / forest (slope runs front-to-back, along y) or left / right (slope runs along x).
+const slopeAxis = () => (S().roofHigh === 'left' || S().roofHigh === 'right' ? 'x' : 'y');
+function slopeRange() { const I = inner(); return slopeAxis() === 'x' ? [I.x1, I.x2] : [I.y1, I.y2]; }
+// inside ceiling height at coordinate s along the slope axis (unclamped, so it extends over the walls and eaves)
+function ceil1(s) {
+  const [a, b] = slopeRange(), st = S(), f = (s - a) / (b - a);
+  const highAtStart = st.roofHigh === 'view' || st.roofHigh === 'left';
+  return highAtStart ? st.hHigh + (st.hLow - st.hHigh) * f : st.hLow + (st.hHigh - st.hLow) * f;
 }
-const ceilingAt = (y) => { const I = inner(); return ceilLin(Math.min(I.y2, Math.max(I.y1, y))); };
-function yAtCeiling(h) {
-  const I = inner(), a = ceilLin(I.y1), b = ceilLin(I.y2);
-  return a === b ? null : I.y1 + ((h - a) / (b - a)) * (I.y2 - I.y1);
+const ceilingAt = (x, y) => { const [a, b] = slopeRange(); return ceil1(Math.min(b, Math.max(a, slopeAxis() === 'x' ? x : y))); };
+function sAtCeiling(h) {
+  const [a, b] = slopeRange(), ca = ceil1(a), cb = ceil1(b);
+  return ca === cb ? null : a + ((h - ca) / (cb - ca)) * (b - a);
 }
-const pitchDeg = () => { const I = inner(); return (Math.atan(Math.abs(S().hHigh - S().hLow) / (I.y2 - I.y1)) * 180) / Math.PI; };
+const pitchDeg = () => { const [a, b] = slopeRange(); return (Math.atan(Math.abs(S().hHigh - S().hLow) / (b - a)) * 180) / Math.PI; };
+const bbCeil = (bb) => [ceilingAt(bb.x1, bb.y1), ceilingAt(bb.x2, bb.y2)];
 function headroomRange(it) {
   const bb = aabb(bodyPoly(it)), z = it.kind === 'loftfloor' || level === 'loft' ? S().loftZ : 0;
-  const a = ceilingAt(bb.y1) - z, b = ceilingAt(bb.y2) - z;
-  return [Math.min(a, b), Math.max(a, b)];
+  const [a, b] = bbCeil(bb);
+  return [Math.min(a, b) - z, Math.max(a, b) - z];
 }
 const hrClass = (hr) => (hr < 1200 ? 'hr-low' : hr < 1800 ? 'hr-mid' : 'hr-ok');
-// split [y1,y2] where headroom above height z crosses 1.2 m and 1.8 m
-function hrCuts(y1, y2, z) {
-  const cuts = [y1, y2], lines = [];
+// split [s1,s2] (along the slope axis) where headroom above height z crosses 1.2 m and 1.8 m
+function hrCuts(s1, s2, z) {
+  const cuts = [s1, s2], lines = [];
   for (const thr of [1200, 1800]) {
-    const y = yAtCeiling(z + thr);
-    if (y != null && y > y1 + 1 && y < y2 - 1) { cuts.push(y); lines.push([y, thr]); }
+    const s = sAtCeiling(z + thr);
+    if (s != null && s > s1 + 1 && s < s2 - 1) { cuts.push(s); lines.push([s, thr]); }
   }
   return { cuts: cuts.sort((a, b) => a - b), lines };
 }
@@ -354,28 +360,38 @@ const lofts = () => items('loft').filter((i) => i.kind === 'loftfloor');
 function loftBands() {
   const L = lofts();
   if (!L.length) return '';
-  const I = inner(), z = S().loftZ;
-  const { cuts, lines } = hrCuts(I.y1, I.y2, z);
+  const I = inner(), z = S().loftZ, ax = slopeAxis(), [a, b] = slopeRange();
+  const { cuts, lines } = hrCuts(a, b, z);
+  const band = (p, q) => (ax === 'y' ? `x="${I.x1}" y="${r0(p)}" width="${I.x2 - I.x1}" height="${r0(q - p)}"` : `x="${r0(p)}" y="${I.y1}" width="${r0(q - p)}" height="${I.y2 - I.y1}"`);
   let s = `<clipPath id="loftclip">${L.map((l) => `<polygon points="${pts(bodyPoly(l))}"/>`).join('')}</clipPath><g clip-path="url(#loftclip)" pointer-events="none">`;
-  for (let i = 0; i < cuts.length - 1; i++) {
-    s += `<rect class="${hrClass(ceilingAt((cuts[i] + cuts[i + 1]) / 2) - z)}" x="${I.x1}" y="${r0(cuts[i])}" width="${I.x2 - I.x1}" height="${r0(cuts[i + 1] - cuts[i])}"/>`;
+  for (let i = 0; i < cuts.length - 1; i++) s += `<rect class="${hrClass(ceil1((cuts[i] + cuts[i + 1]) / 2) - z)}" ${band(cuts[i], cuts[i + 1])}/>`;
+  for (const [p] of lines) {
+    s += ax === 'y' ? `<line class="hr-line" x1="${I.x1}" y1="${r0(p)}" x2="${I.x2}" y2="${r0(p)}"/>` : `<line class="hr-line" x1="${r0(p)}" y1="${I.y1}" x2="${r0(p)}" y2="${I.y2}"/>`;
   }
-  for (const [y] of lines) s += `<line class="hr-line" x1="${I.x1}" y1="${r0(y)}" x2="${I.x2}" y2="${r0(y)}"/>`;
   s += '</g>';
-  for (const [y, thr] of lines) {
-    const l = L.find((l) => { const b = aabb(bodyPoly(l)); return y >= b.y1 && y <= b.y2; });
-    if (l) { const b = aabb(bodyPoly(l)); s += `<text class="hr-text" x="${r0(b.x1 + 120)}" y="${r0(y - 70)}">${(thr / 1000).toFixed(1)} m headroom</text>`; }
+  for (const [p, thr] of lines) {
+    const l = L.find((l) => { const bb = aabb(bodyPoly(l)); return ax === 'y' ? p >= bb.y1 && p <= bb.y2 : p >= bb.x1 && p <= bb.x2; });
+    if (!l) continue;
+    const bb = aabb(bodyPoly(l)), txt = `${(thr / 1000).toFixed(1)} m headroom`;
+    s += ax === 'y' ? `<text class="hr-text" x="${r0(bb.x1 + 120)}" y="${r0(p - 70)}">${txt}</text>`
+      : `<text class="hr-text" transform="translate(${r0(p - 70)} ${r0(bb.y1 + 1700)}) rotate(-90)">${txt}</text>`;
   }
   return s;
 }
 
+const WALL_NAME = { view: 'view wall', forest: 'forest wall', left: 'left wall', right: 'right wall' };
 function ceilLabels() {
-  const { W, D, t } = S(), a = ceilingAt(t), b = ceilingAt(D - t);
-  return `<text class="ceil-text" transform="translate(${W + 260} ${D / 2}) rotate(90)">ceiling ${(a / 1000).toFixed(2)} m at view wall → ${(b / 1000).toFixed(2)} m at forest wall · ${pitchDeg().toFixed(1)}° skillion</text>`;
+  const { W, D, roofHigh } = S(), [a, b] = slopeRange();
+  const ends = slopeAxis() === 'y' ? ['view', 'forest'] : ['left', 'right'];
+  return `<text class="ceil-text" transform="translate(${W + 260} ${D / 2}) rotate(90)">ceiling ${(ceil1(a) / 1000).toFixed(2)} m at ${WALL_NAME[ends[0]]} → ${(ceil1(b) / 1000).toFixed(2)} m at ${WALL_NAME[ends[1]]} · ${pitchDeg().toFixed(1)}° skillion, high on the ${WALL_NAME[roofHigh]}</text>`;
 }
 
 function cutLine() {
-  const { D, cutX } = S();
+  const { W, D, cutX, cutY, secAxis } = S();
+  if (secAxis === 'b') {
+    return `<g pointer-events="none"><line class="cutline" x1="-350" y1="${cutY}" x2="${W + 350}" y2="${cutY}"/>` +
+      `<text class="cut-tag" x="-470" y="${cutY}">B</text><text class="cut-tag" x="${W + 470}" y="${cutY}">B</text></g>`;
+  }
   return `<g pointer-events="none"><line class="cutline" x1="${cutX}" y1="-350" x2="${cutX}" y2="${D + 350}"/>` +
     `<text class="cut-tag" x="${cutX}" y="-470">A</text><text class="cut-tag" x="${cutX}" y="${D + 470}">A</text></g>`;
 }
@@ -401,60 +417,78 @@ function person(u, z, sitting) {
     `<polyline class="person" points="${P(u - 230, 950)} ${P(u, 1420)} ${P(u + 230, 950)}"/></g>`;
 }
 
+/* Section geometry. Section A–A cuts across the depth at x = cutX (left of screen = view wall).
+   Section B–B cuts along the length at y = cutY, looking toward the view (left of screen = left wall). */
+function secGeom() {
+  const st = S(), I = inner(), along = st.secAxis === 'b' ? 'x' : 'y';
+  const g = {
+    along, U: along === 'y' ? st.D : st.W, c: along === 'y' ? st.cutX : st.cutY,
+    u1: along === 'y' ? I.y1 : I.x1, u2: along === 'y' ? I.y2 : I.x2,
+    uR: (b) => (along === 'y' ? [b.y1, b.y2] : [b.x1, b.x2]),
+    vR: (b) => (along === 'y' ? [b.x1, b.x2] : [b.y1, b.y2]),
+  };
+  g.ceil = (u) => (slopeAxis() === along ? ceil1(u) : along === 'y' ? ceilingAt(g.c, u) : ceilingAt(u, g.c));
+  g.cuts = (a, c, z) => (slopeAxis() === along ? hrCuts(a, c, z) : { cuts: [a, c], lines: [] });
+  return g;
+}
+
 function sectionBounds() {
-  const { D } = S(), top = Math.max(ceilLin(0), ceilLin(D)) + 1600;
-  return { x: -2000, y: -top, w: D + 4400, h: top + 1900 };
+  const g = secGeom(), top = Math.max(g.ceil(0), g.ceil(g.U)) + 1600;
+  return { x: -2000, y: -top, w: g.U + 4400, h: top + 1900 };
 }
 
 function renderSection() {
-  const { W, D, t, loftZ, cutX } = S(), I = inner();
+  const { W, D, t, loftZ } = S(), g = secGeom(), { U, c: cut, u1: I1, u2: I2, uR, vR } = g;
   const RT = 250, FL = 250, GZ = -650; // roof thickness, ground-floor structure, ground level
   const Y = (z) => r0(-z);
-  const poly = (arr, cls, extra = '') => `<polygon class="${cls}" ${extra} points="${arr.map(([u, z]) => `${r0(u)},${Y(z)}`).join(' ')}"/>`;
+  const poly = (arr, cls) => `<polygon class="${cls}" points="${arr.map(([u, z]) => `${r0(u)},${Y(z)}`).join(' ')}"/>`;
   const vdim = (u, z1, z2, label, cls = 'odim') => dimSVG(u, -z1, u, -z2, cls, '', label);
+  const crosses = (b) => { const [v1, v2] = vR(b); return cut >= v1 - 1 && cut <= v2 + 1; };
   let s = '';
   const sb = sectionBounds();
-  // forest beyond the back wall
-  for (const [u, h, r] of [[D + 700, 6200, 900], [D + 1700, 7200, 1100], [D + 2600, 5600, 800]]) {
-    s += `<line class="trunk" x1="${u}" y1="${Y(GZ)}" x2="${u}" y2="${Y(h - r)}"/><circle class="tree" cx="${u}" cy="${Y(Math.min(h, -sb.y - 300))}" r="${r}"/>`;
+  if (g.along === 'y') {
+    // forest beyond the back wall
+    for (const [u, h, r] of [[D + 700, 6200, 900], [D + 1700, 7200, 1100], [D + 2600, 5600, 800]]) {
+      s += `<line class="trunk" x1="${u}" y1="${Y(GZ)}" x2="${u}" y2="${Y(h - r)}"/><circle class="tree" cx="${u}" cy="${Y(Math.min(h, -sb.y - 300))}" r="${r}"/>`;
+    }
   }
   // ground, piers, floor platform
   s += `<rect class="sec-earth" x="${sb.x}" y="${Y(GZ)}" width="${sb.w}" height="600"/><line class="sec-ground" x1="${sb.x}" y1="${Y(GZ)}" x2="${sb.x + sb.w}" y2="${Y(GZ)}"/>`;
-  for (const u of [300, D / 3, (2 * D) / 3, D - 300]) s += `<rect class="sec-pier" x="${r0(u - 60)}" y="${Y(-FL)}" width="120" height="${-GZ - FL}"/>`;
-  s += `<rect class="sec-floor" x="0" y="0" width="${D}" height="${FL}"/>`;
-  // inside air
-  s += poly([[I.y1, 0], [I.y2, 0], [I.y2, ceilLin(I.y2)], [I.y1, ceilLin(I.y1)]], 'sec-air');
+  for (const u of [300, U / 3, (2 * U) / 3, U - 300]) s += `<rect class="sec-pier" x="${r0(u - 60)}" y="${Y(-FL)}" width="120" height="${-GZ - FL}"/>`;
+  s += `<rect class="sec-floor" x="0" y="0" width="${U}" height="${FL}"/>`;
+  s += poly([[I1, 0], [I2, 0], [I2, g.ceil(I2)], [I1, g.ceil(I1)]], 'sec-air');
 
-  // loft headroom shading (faint when the cut line misses that loft)
+  // loft headroom shading (faint when the cut misses that loft)
   const L = lofts();
-  const inCut = (l) => { const b = aabb(bodyPoly(l)); return cutX >= b.x1 - 1 && cutX <= b.x2 + 1; };
+  const inCut = (l) => crosses(aabb(bodyPoly(l)));
   const LC = L.filter(inCut);
+  const loftSpan = (l) => { const [a, c] = uR(aabb(bodyPoly(l))); return [Math.max(I1, a), Math.min(I2, c)]; };
   for (const l of L) {
-    const b = aabb(bodyPoly(l)), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
-    const { cuts, lines } = hrCuts(a, c, loftZ);
+    const [a, c] = loftSpan(l);
+    const { cuts, lines } = g.cuts(a, c, loftZ);
     s += `<g class="${inCut(l) ? '' : 'sec-far'}">`;
     for (let i = 0; i < cuts.length - 1; i++) {
-      const u1 = cuts[i], u2 = cuts[i + 1];
-      s += poly([[u1, loftZ], [u2, loftZ], [u2, ceilLin(u2)], [u1, ceilLin(u1)]], hrClass(ceilLin((u1 + u2) / 2) - loftZ));
+      const p = cuts[i], q = cuts[i + 1];
+      s += poly([[p, loftZ], [q, loftZ], [q, g.ceil(q)], [p, g.ceil(p)]], hrClass(g.ceil((p + q) / 2) - loftZ));
     }
-    for (const [y, thr] of lines) {
-      const up = ceilLin(a) > ceilLin(c) ? [a, y] : [y, c];
+    for (const [p, thr] of lines) {
+      const up = g.ceil(a) > g.ceil(c) ? [a, p] : [p, c];
       s += `<line class="hr-line" x1="${r0(up[0])}" y1="${Y(loftZ + thr)}" x2="${r0(up[1])}" y2="${Y(loftZ + thr)}"/>`;
     }
     s += '</g>';
   }
 
-  // furniture, nearest the cut line drawn solid, the rest faint
-  const near = (it) => { const b = aabb(bodyPoly(it)); return cutX >= b.x1 - 1 && cutX <= b.x2 + 1; };
+  // furniture: things the cut passes through are solid, the rest faint
+  const near = (it) => crosses(aabb(bodyPoly(it)));
   const drawItems = (lv, z0) => {
     let out = '';
     const list = items(lv).filter((i) => i.type === 'fx' && i.kind !== 'loftfloor').sort((a, b) => near(a) - near(b));
     for (const it of list) {
-      const b = aabb(bodyPoly(it)), cls = near(it) ? 'sec-near' : 'sec-far';
+      const b = aabb(bodyPoly(it)), cls = near(it) ? 'sec-near' : 'sec-far', [p, q] = uR(b);
       if (it.kind === 'stair' || it.kind === 'ladder') {
-        const [, fy] = rotV(0, 1, it.rot || 0);
-        if (Math.abs(fy) > 0.7) {
-          const bot = it.y + (fy * it.d) / 2, top = it.y - (fy * it.d) / 2, rise = loftZ - z0;
+        const [fx, fy] = rotV(0, 1, it.rot || 0), fu = g.along === 'y' ? fy : fx, pos = g.along === 'y' ? it.y : it.x;
+        if (Math.abs(fu) > 0.7) {
+          const bot = pos + (fu * it.d) / 2, top = pos - (fu * it.d) / 2, rise = loftZ - z0;
           if (it.kind === 'ladder') {
             out += `<g class="${cls}"><line class="ln" style="stroke-width:3" x1="${r0(bot)}" y1="${Y(z0)}" x2="${r0(top)}" y2="${Y(loftZ + 900)}"/></g>`;
           } else {
@@ -466,83 +500,83 @@ function renderSection() {
           }
           continue;
         }
-        out += `<g class="${cls}">${R(b.y1, -loftZ, b.y2 - b.y1, loftZ - z0, 'f c-stairs')}</g>`;
+        out += `<g class="${cls}">${R(p, -loftZ, q - p, loftZ - z0, 'f c-stairs')}</g>`;
         continue;
       }
-      if (it.kind === 'spiral') { out += `<g class="${cls}">${R(b.y1, -loftZ, b.y2 - b.y1, loftZ - z0, 'f c-stairs')}</g>`; continue; }
+      if (it.kind === 'spiral') { out += `<g class="${cls}">${R(p, -loftZ, q - p, loftZ - z0, 'f c-stairs')}</g>`; continue; }
       const h = itemH(it);
-      out += `<g class="${cls}">${R(b.y1, -(z0 + h), b.y2 - b.y1, h, `f c-${it.cat}`, 20)}</g>`;
-      if (near(it) && b.y2 - b.y1 > 450) out += `<text class="sec-small" x="${r0((b.y1 + b.y2) / 2)}" y="${Y(z0 + h + 110)}">${esc(it.label)}</text>`;
+      out += `<g class="${cls}">${R(p, -(z0 + h), q - p, h, `f c-${it.cat}`, 20)}</g>`;
+      if (near(it) && q - p > 450) out += `<text class="sec-small" x="${r0((p + q) / 2)}" y="${Y(z0 + h + 110)}">${esc(it.label)}</text>`;
     }
     return out;
   };
-  // interior walls: cut ones (running along the 7 m side) are solid, others are seen beyond
+  // interior walls: ones the cut crosses are solid, ones running along the section are seen beyond
   const drawWalls = (lv, z0) => {
     let out = '';
     for (const wl of items(lv).filter((i) => i.type === 'wall')) {
-      const b = aabb(wallPoly(wl)), cut = b.y2 - b.y1 <= wl.t + 1 && cutX >= b.x1 && cutX <= b.x2;
-      const mid = (b.y1 + b.y2) / 2;
-      let top = lv === 'loft' && wl.t <= 60 ? z0 + 1000 : ceilingAt(mid);
-      if (lv === 'ground' && L.some((l) => { const lb = aabb(bodyPoly(l)); return mid >= lb.y1 && mid <= lb.y2; })) top = loftZ - LOFT_STRUCT;
-      if (b.y2 - b.y1 <= wl.t + 1 && !cut) continue;
-      out += R(b.y1, -top, b.y2 - b.y1, top - z0, cut ? 'sec-cut' : 'sec-beyond');
+      const b = aabb(wallPoly(wl)), [p, q] = uR(b), thin = q - p <= wl.t + 1;
+      if (thin && !crosses(b)) continue;
+      const mid = (p + q) / 2;
+      let top = lv === 'loft' && wl.t <= 60 ? z0 + 1000 : g.ceil(mid);
+      if (lv === 'ground' && LC.some((l) => { const [a, c] = uR(aabb(bodyPoly(l))); return mid >= a && mid <= c; })) top = loftZ - LOFT_STRUCT;
+      out += R(p, -top, q - p, top - z0, thin ? 'sec-cut' : 'sec-beyond');
     }
     return out;
   };
   s += drawWalls('ground', 0) + drawItems('ground', 0);
   for (const l of L) {
-    const b = aabb(bodyPoly(l)), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
+    const [a, c] = loftSpan(l);
     s += `<rect class="sec-slab${inCut(l) ? '' : ' sec-far'}" x="${r0(a)}" y="${Y(loftZ)}" width="${r0(c - a)}" height="${LOFT_STRUCT}"/>`;
   }
   s += drawWalls('loft', loftZ) + drawItems('loft', loftZ);
 
-  // external walls with windows and doors in them, and the roof
-  s += poly([[0, 0], [t, 0], [t, ceilLin(t)], [0, ceilLin(0)]], 'sec-cut');
-  s += poly([[D - t, 0], [D, 0], [D, ceilLin(D)], [D - t, ceilLin(D - t)]], 'sec-cut');
+  // end walls with their windows and doors, then the roof
+  s += poly([[0, 0], [t, 0], [t, g.ceil(t)], [0, g.ceil(0)]], 'sec-cut');
+  s += poly([[U - t, 0], [U, 0], [U, g.ceil(U)], [U - t, g.ceil(U - t)]], 'sec-cut');
   for (const [lv, z0] of [['ground', 0], ['loft', loftZ]]) {
     for (const it of items(lv).filter(isOpening)) {
-      const b = aabb(bodyPoly(it));
-      const onView = b.y1 < t + 2 && b.y2 < t + 40, onForest = b.y2 > D - t - 2 && b.y1 > D - t - 40;
-      if (!onView && !onForest) continue;
-      const [sill, head] = openZ(it), near0 = cutX >= b.x1 && cutX <= b.x2;
-      const u = onView ? 0 : D - t;
-      s += `<g class="${near0 ? '' : 'sec-far'}">${R(u, -(z0 + head), t, head - sill, it.kind === 'swing' || it.kind === 'cavity' ? 'cut' : 'glass')}</g>`;
+      const b = aabb(bodyPoly(it)), [p, q] = uR(b);
+      const atStart = p < t + 2 && q < t + 40, atEnd = q > U - t - 2 && p > U - t - 40;
+      if (!atStart && !atEnd) continue;
+      const [sill, head] = openZ(it);
+      s += `<g class="${crosses(b) ? '' : 'sec-far'}">${R(atStart ? 0 : U - t, -(z0 + head), t, head - sill, it.kind === 'swing' || it.kind === 'cavity' ? 'cut' : 'glass')}</g>`;
     }
   }
-  s += poly([[-450, ceilLin(-450)], [D + 450, ceilLin(D + 450)], [D + 450, ceilLin(D + 450) + RT], [-450, ceilLin(-450) + RT]], 'sec-roof');
+  s += poly([[-450, g.ceil(-450)], [U + 450, g.ceil(U + 450)], [U + 450, g.ceil(U + 450) + RT], [-450, g.ceil(-450) + RT]], 'sec-roof');
 
   // people for scale
-  s += person(I.y1 + 1300, 0, false);
-  if (LC.length) {
-    const b = aabb(bodyPoly(LC[0])), a = Math.max(I.y1, b.y1), c = Math.min(I.y2, b.y2);
-    s += person((a + c) / 2 - 200, loftZ, true);
-  }
+  const freeU = [I1 + 1300, I2 - 1300, (I1 + I2) / 2].find((u) => !LC.some((l) => { const [a, c] = uR(aabb(bodyPoly(l))); return u >= a && u <= c; })) ?? I1 + 1300;
+  s += person(freeU, 0, false);
+  if (LC.length) { const [a, c] = loftSpan(LC[0]); s += person((a + c) / 2 - 200, loftZ, true); }
 
-  // dimensions
-  const cv = ceilLin(I.y1), cf = ceilLin(I.y2);
-  const under = (u) => LC.some((l) => { const lb = aabb(bodyPoly(l)); return u >= lb.y1 && u <= lb.y2; });
-  const vu = I.y1 + 250, fu = I.y2 - 250;
-  if (under(vu)) { s += vdim(vu, 0, loftZ - LOFT_STRUCT, `${loftZ - LOFT_STRUCT}`, 'dist') + vdim(vu, loftZ, cv, `${r0(cv - loftZ)}`, 'dist'); }
-  else s += vdim(vu, 0, cv, `${r0(cv)}`, 'dist');
-  if (under(fu)) { s += vdim(fu, 0, loftZ - LOFT_STRUCT, `${loftZ - LOFT_STRUCT}`, 'dist') + vdim(fu, loftZ, cf, `${r0(cf - loftZ)}`, 'dist'); }
-  else s += vdim(fu, 0, cf, `${r0(cf)}`, 'dist');
+  // dimensions: floor-to-ceiling at each end, loft headroom at each loft edge, overall height
+  const under = (u) => LC.some((l) => { const [a, c] = uR(aabb(bodyPoly(l))); return u >= a && u <= c; });
+  for (const u of [I1 + 250, I2 - 250]) {
+    const cz = g.ceil(u);
+    if (under(u)) s += vdim(u, 0, loftZ - LOFT_STRUCT, `${loftZ - LOFT_STRUCT}`, 'dist') + vdim(u, loftZ, cz, `${r0(cz - loftZ)}`, 'dist');
+    else s += vdim(u, 0, cz, `${r0(cz)}`, 'dist');
+  }
   for (const l of LC) {
-    const b = aabb(bodyPoly(l));
-    for (const e of [b.y1, b.y2]) {
-      if (e <= I.y1 + 300 || e >= I.y2 - 300) continue;
-      const u = e + (e === b.y1 ? 200 : -200);
-      s += vdim(u, loftZ, ceilLin(u), `${r0(ceilLin(u) - loftZ)}`, 'dist');
+    const [a, c] = uR(aabb(bodyPoly(l)));
+    for (const e of [a, c]) {
+      if (e <= I1 + 300 || e >= I2 - 300) continue;
+      const u = e + (e === a ? 200 : -200);
+      s += vdim(u, loftZ, g.ceil(u), `${r0(g.ceil(u) - loftZ)}`, 'dist');
     }
   }
-  const topZ = Math.max(ceilLin(-450), ceilLin(D + 450)) + RT, topU = ceilLin(-450) > ceilLin(D + 450) ? -1100 : D + 1100;
+  const topZ = Math.max(g.ceil(-450), g.ceil(U + 450)) + RT, topU = g.ceil(-450) > g.ceil(U + 450) ? -1100 : U + 1100;
   s += vdim(topU, GZ, topZ, `${r0(topZ - GZ)} above ground`);
-  const ang = (Math.atan2(-(ceilLin(D) - ceilLin(0)), D) * 180) / Math.PI;
-  s += `<text class="sec-small" style="font-size:120px;fill:#fff;stroke:none" transform="translate(${D / 2} ${Y(ceilLin(D / 2) + RT / 2)}) rotate(${ang.toFixed(2)})" dominant-baseline="central">${pitchDeg().toFixed(1)}° skillion</text>`;
+  const ang = (Math.atan2(-(g.ceil(U) - g.ceil(0)), U) * 180) / Math.PI;
+  const roofTxt = Math.abs(ang) > 0.1 ? `${pitchDeg().toFixed(1)}° skillion` : 'roof slopes across this cut (see the other section)';
+  s += `<text class="sec-small" style="font-size:120px;fill:#fff;stroke:none" transform="translate(${U / 2} ${Y(g.ceil(U / 2) + RT / 2)}) rotate(${ang.toFixed(2)})" dominant-baseline="central">${roofTxt}</text>`;
 
   // labels
-  s += `<text class="side-label view-label" x="0" y="${Y(GZ) + 420}" text-anchor="start" style="text-anchor:start">◀ VIEW</text>`;
-  s += `<text class="side-label forest-label" x="${D}" y="${Y(GZ) + 420}" style="text-anchor:end">FOREST ▶</text>`;
-  s += `<text class="title-txt" x="${D + 2200}" y="${Y(GZ) + 1050}" text-anchor="end">Section A–A at ${r0(cutX)} mm along the ${W / 1000} m side</text>`;
+  const [lt, rt, title] = g.along === 'y'
+    ? ['◀ VIEW', 'FOREST ▶', `Section A–A at ${r0(cut)} mm along the ${W / 1000} m side`]
+    : ['◀ LEFT WALL', 'RIGHT WALL ▶', `Section B–B, ${r0(cut)} mm in from the view wall, looking toward the view`];
+  s += `<text class="side-label view-label" x="0" y="${Y(GZ) + 420}" style="text-anchor:start">${lt}</text>`;
+  s += `<text class="side-label forest-label" x="${U}" y="${Y(GZ) + 420}" style="text-anchor:end">${rt}</text>`;
+  s += `<text class="title-txt" x="${U + 2200}" y="${Y(GZ) + 1050}" text-anchor="end">${title}</text>`;
   let bar = '<g class="scalebar">';
   for (let i = 0; i < 3; i++) bar += `<rect x="${i * 1000}" y="${Y(GZ) + 820}" width="1000" height="70" fill="${i % 2 ? '#fff' : '#374151'}"/>`;
   for (let i = 0; i <= 3; i++) bar += `<text x="${i * 1000}" y="${Y(GZ) + 1020}">${i} m</text>`;
@@ -763,11 +797,12 @@ function renderProps() {
   const it = sel && getItem(sel);
   const body = $('#propBody');
   if (mode === 'section') {
-    const { W, cutX, loftZ } = S(), hr = loftHeadroomSummary();
-    $('#propTitle').textContent = 'Section A–A';
-    body.innerHTML = `<label class="full">Cut position along the ${W / 1000} m side: <b id="cutVal">${cutX} mm</b>
-        <input type="range" data-k="cutX" min="0" max="${W}" step="50" value="${cutX}"></label>
-      <p class="tip">This is a side-on cut through the house, looking along the ${W / 1000} m side, with the view on the left and the forest on the right. Objects the purple A–A line passes through are drawn solid; everything else is faint.</p>
+    const { W, D, cutX, cutY, secAxis, loftZ } = S(), hr = loftHeadroomSummary(), b = secAxis === 'b';
+    $('#propTitle').textContent = b ? 'Section B–B' : 'Section A–A';
+    body.innerHTML = `<div class="btnrow"><button data-sec="a" style="${b ? '' : 'background:#2563eb;color:#fff'}">A–A: front to back</button><button data-sec="b" style="${b ? 'background:#2563eb;color:#fff' : ''}">B–B: left to right</button></div>
+      <label class="full">${b ? 'Distance in from the view wall' : `Position along the ${W / 1000} m side`}: <b id="cutVal">${b ? cutY : cutX} mm</b>
+        <input type="range" data-k="${b ? 'cutY' : 'cutX'}" min="0" max="${b ? D : W}" step="50" value="${b ? cutY : cutX}"></label>
+      <p class="tip">${b ? 'B–B cuts along the whole length, looking toward the view, with the left wall on the left.' : 'A–A cuts across the depth, with the view on the left and the forest on the right.'} Objects the purple line passes through are drawn solid; everything else is faint.</p>
       <div class="legend"><span><i class="lg" style="background:rgba(220,38,38,.25)"></i>Under 1.2 m: sit or crawl</span><span><i style="background:rgba(245,158,11,.35)"></i>1.2–1.8 m: stoop</span><span><i style="background:rgba(22,163,74,.28)"></i>Over 1.8 m: stand</span></div>
       ${hr ? `<p class="note ${hr[1] < 1200 ? 'bad' : hr[0] < 900 ? 'warn' : 'ok'}">Loft headroom runs from <b>${(hr[0] / 1000).toFixed(2)} m</b> to <b>${(hr[1] / 1000).toFixed(2)} m</b>. About 0.9–1 m above the mattress lets you sit up in bed.</p>` : ''}
       <p class="tip">Ceiling under the loft: <b>${loftZ - LOFT_STRUCT} mm</b>. Change roof and loft heights in <b>House settings</b> below. Councils usually measure building height from natural ground, so check the "above ground" figure against your local rules.</p>`;
@@ -800,7 +835,7 @@ function renderProps() {
       const b = aabb(bodyPoly(l));
       return [1, -1].some((k) => { const px = it.x + fx0 * it.d * k, py = it.y + fy0 * it.d * k; return px > b.x1 && px < b.x2 && py > b.y1 && py < b.y2; });
     });
-    const avail = (underLoft ? S().loftZ - LOFT_STRUCT : ceilingAt(it.y) - (level === 'loft' ? S().loftZ : 0)) - 100;
+    const avail = (underLoft ? S().loftZ - LOFT_STRUCT : Math.min(...bbCeil(aabb(bodyPoly(it)))) - (level === 'loft' ? S().loftZ : 0)) - 100;
     if (head > avail) h += `<p class="note warn">The head is higher than the ceiling allows here: about ${r0(avail)} mm max, leaving 100 mm for a lintel.</p>`;
     else h += `<p class="tip">Up to ~${r0(avail)} mm head height fits under the ceiling at this wall.</p>`;
     h += `<div class="btnrow">${it.type === 'door' ? '<button data-act="flip">Flip hinge</button><button data-act="side">Swing other side</button>' : ''}</div>`;
@@ -842,7 +877,7 @@ function renderProps() {
 
 $('#propBody').addEventListener('change', (e) => {
   const k = e.target.dataset.k, it = sel && getItem(sel);
-  if (!k || !it || k === 'cutX') return;
+  if (!k || !it || k === 'cutX' || k === 'cutY') return;
   checkpoint();
   const v = e.target.type === 'number' ? parseFloat(e.target.value) || 0 : e.target.value;
   if (k === 'len') {
@@ -855,14 +890,16 @@ $('#propBody').addEventListener('change', (e) => {
   commit();
 });
 $('#propBody').addEventListener('input', (e) => {
-  if (e.target.dataset.k !== 'cutX') return;
-  S().cutX = +e.target.value;
+  const ck = e.target.dataset.k;
+  if (ck !== 'cutX' && ck !== 'cutY') return;
+  S()[ck] = +e.target.value;
   $('#cutVal').textContent = `${e.target.value} mm`;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => localStorage.setItem(STORE, JSON.stringify(state)), 300);
   render();
 });
 $('#propBody').addEventListener('click', (e) => {
+  if (e.target.dataset.sec) { S().secAxis = e.target.dataset.sec; commit(); fit(); return; }
   const act = e.target.dataset.act;
   if (act) doAction(act);
 });
@@ -1313,8 +1350,9 @@ function exampleState() {
   const makeItemFor = (def, x, y) => {
     const prev = state; state = s; const it = makeItem(def, x, y); state = prev; return it;
   };
-  // Roof high on the forest side: tall kitchen window into the trees, standing room over the loft bed.
-  Object.assign(s.settings, { roofHigh: 'forest', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 5400 });
+  // Kitchen under the low side on the left, loft under the high side on the right with the bed by a forest window.
+  // Roof high over the loft (right wall), falling to the kitchen side (left wall).
+  Object.assign(s.settings, { roofHigh: 'right', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 5400, cutY: 5200, secAxis: 'b' });
   const win = (name, x, y, rot, sill, head, label) => ({ ...F('window', name, x, y, rot), sill, head, ...(label ? { label } : {}) });
   s.levels.ground = [
     // bathroom under the loft, forest-side corner
@@ -1332,7 +1370,7 @@ function exampleState() {
     F('sink', 'Sink unit 800', 2150, 5550, 180),
     F('cooktop', 'Cooktop + oven 600', 2850, 5550, 180),
     F('bench', 'Bench 600', 3450, 5550, 180),
-    { ...win('Picture window 2400', 1950, 5925, 180, 1050, 3600), label: 'Big forest window' },
+    { ...win('Picture window 2400', 1950, 5925, 180, 1050, 3000), label: 'Big forest window' },
     // living area facing the view
     F('slider', 'Sliding glass door 2400', 1900, 75, 0),
     F('window', 'Window 1200', 75, 2000, 270),
