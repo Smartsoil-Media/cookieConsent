@@ -799,7 +799,7 @@ function renderProps() {
   } else {
     $('#propTitle').textContent = it.label || it.kind;
     h += `<label class="full">Label<input type="text" data-k="label" value="${esc(it.label)}"></label>`;
-    h += `<div class="grid2">${num('Width', 'w', it.w)}${num('Depth', 'd', it.d)}${num('Centre X', 'x', it.x)}${num('Centre Y', 'y', it.y)}${num('Rotation °', 'rot', it.rot, 15)}${it.kind === 'loftfloor' ? '' : num('Height', 'h', itemH(it), 50)}</div>`;
+    h += `<div class="grid2">${num('Width', 'w', it.w)}${num('Depth', 'd', it.d)}${num('Centre X', 'x', it.x)}${num('Centre Y', 'y', it.y)}${num('Rotation °', 'rot', it.rot, 15)}${['loftfloor', 'ladder', 'stair', 'spiral'].includes(it.kind) ? '' : num('Height', 'h', itemH(it), 50)}</div>`;
     if (!it.nc) {
       h += `<p class="tip" style="margin:10px 0 4px"><b>Clearance zone</b> (mm)</p><div class="grid2">${num('In front', 'clr.f', it.clr?.f || 0)}${num('Each side', 'clr.s', it.clr?.s || 0)}${num('Behind', 'clr.b', it.clr?.b || 0)}</div>`;
     }
@@ -807,6 +807,13 @@ function renderProps() {
     if (level === 'loft' || it.kind === 'loftfloor') {
       const [a, b] = headroomRange(it);
       h += `<p class="note ${a < 900 ? 'warn' : 'ok'}">Headroom above the loft floor here: <b>${(a / 1000).toFixed(2)}–${(b / 1000).toFixed(2)} m</b>.</p>`;
+    }
+    if (it.kind === 'ladder' && level === 'ground') {
+      const rise = S().loftZ, ang = (Math.atan2(rise, it.d) * 180) / Math.PI, rungs = Math.round(rise / 250);
+      const ok = ang >= 60 && ang <= 80;
+      h += `<p class="note ${ok ? 'ok' : 'warn'}">Climbing ${rise} mm over a ${it.d} mm footprint gives a ladder angle of about <b>${ang.toFixed(0)}°</b>, with ${rungs} rungs at ~${r0(rise / rungs)} mm.<br>
+        A comfortable angle is about 65–75° (to make it shallower, increase Depth). Leave a gap in the loft rail at the top, and extend the rails or fit a grab handle about 900–1000 mm above the loft floor so you can step on and off safely.</p>
+        <p class="note warn">Approval: under the NCC, ladders are generally only accepted as access to non-habitable spaces, so a sleeping loft reached by ladder can be an issue for a permanent dwelling. Check with your certifier or council early.</p>`;
     }
     if (it.kind === 'stair' && level === 'ground') {
       const rise = S().loftZ, n = Math.ceil(rise / 190), r = rise / n, g = it.d / (n - 1), ok = r <= 190 && g >= 240 && g <= 355 && 2 * r + g >= 550 && 2 * r + g <= 700;
@@ -1313,7 +1320,10 @@ function exampleState() {
     F('fridge', 'Fridge (tall) 600', 5095, 5510, 180),
     F('window', 'Window 1200', 3495, 5925, 180),
     // stair up to the loft along the right-hand wall
-    F('stair', 'Straight stair 800 wide', 6450, 4350, 180),
+    F('washer', null, 5695, 5550, 180),
+    F('pantry', null, 6295, 5550, 180),
+    // ladder leaning on the loft edge, top at the gap in the loft rail
+    F('ladder', null, 6400, 2900, 180),
     // entry door on the right (6 m) wall
     F('swing', 'Door 820', 6925, 1400, 90, { label: 'Entry door' }),
     // living space facing the view
@@ -1329,8 +1339,8 @@ function exampleState() {
     F('chair', 'Chair', 4600, 2000, 180), F('chair', 'Chair', 5200, 2000, 180),
   ];
   s.levels.loft = [
-    { ...F('loftfloor', null, 3100, 4650, 0), w: 5900, d: 2400 },
-    { id: uid(), type: 'wall', x1: 150, y1: 3475, x2: 6050, y2: 3475, t: 50 },
+    { ...F('loftfloor', null, 3500, 4650, 0), w: 6700, d: 2400 },
+    { id: uid(), type: 'wall', x1: 150, y1: 3475, x2: 5950, y2: 3475, t: 50 },
     { ...F('bed', 'Queen bed', 1165, 4650, 270), clr: { f: 500, s: 300, b: 0 } },
     { ...F('unit', 'Drawers', 3600, 5625, 180), w: 1800, h: 500, label: 'Low storage' },
   ];
