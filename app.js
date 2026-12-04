@@ -1295,6 +1295,7 @@ for (const [id, key] of [['tClear', 'clear'], ['tDist', 'dist'], ['tLabels', 'la
 const closeMenu = () => $('.menu').removeAttribute('open');
 $('#mNew').onclick = () => { closeMenu(); if (!confirm('Start a blank plan? (You can undo this.)')) return; checkpoint(); state = blankState(); sel = null; commit(); fit(); };
 $('#mExample').onclick = () => { closeMenu(); checkpoint(); state = exampleState(); sel = null; level = 'ground'; commit(); fit(); };
+$('#mMirror').onclick = () => { closeMenu(); checkpoint(); mirrorPlan(state); sel = null; commit(); fit(); };
 $('#mExport').onclick = () => {
   closeMenu();
   download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), 'tiny-home-plan.json');
@@ -1342,6 +1343,22 @@ function exportPNG() {
   img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(xml);
 }
 
+/* Mirror the whole plan left <-> right: x -> W - x, rotations reversed, door hinges flipped, roof high side swapped. */
+function mirrorPlan(st) {
+  const W = st.settings.W, mx = (x) => W - x, mr = (r) => (360 - (r || 0)) % 360;
+  for (const lv of Object.keys(st.levels)) {
+    for (const it of st.levels[lv]) {
+      if (it.type === 'wall' || it.type === 'dim') { it.x1 = mx(it.x1); it.x2 = mx(it.x2); continue; }
+      it.x = mx(it.x); it.rot = mr(it.rot);
+      if (it.type === 'door') it.flip = !it.flip;
+    }
+  }
+  const swap = { left: 'right', right: 'left' };
+  if (swap[st.settings.roofHigh]) st.settings.roofHigh = swap[st.settings.roofHigh];
+  if (st.settings.cutX != null) st.settings.cutX = mx(st.settings.cutX);
+  return st;
+}
+
 /* ---------------------------------------------------------------- example layout */
 function exampleState() {
   const s = blankState();
@@ -1350,50 +1367,50 @@ function exampleState() {
   const makeItemFor = (def, x, y) => {
     const prev = state; state = s; const it = makeItem(def, x, y); state = prev; return it;
   };
-  // Kitchen under the low side on the left, loft under the high side on the right with the bed by a forest window.
-  // Roof high over the loft (right wall), falling to the kitchen side (left wall).
-  Object.assign(s.settings, { roofHigh: 'right', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 5400, cutY: 4400, secAxis: 'b' });
+  // Loft and bathroom on the left under the high side of the roof, bed by a forest window.
+  // Kitchen and living on the right; the roof falls from the left wall to the right wall.
+  Object.assign(s.settings, { roofHigh: 'left', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 1600, cutY: 4400, secAxis: 'b' });
   const win = (name, x, y, rot, sill, head, label) => ({ ...F('window', name, x, y, rot), sill, head, ...(label ? { label } : {}) });
   s.levels.ground = [
     // bathroom under the loft, forest-side corner
-    { id: uid(), type: 'wall', x1: 3845, y1: 2800, x2: 3845, y2: 5050, t: 90 },
-    { id: uid(), type: 'wall', x1: 3890, y1: 2845, x2: 6850, y2: 2845, t: 90 },
-    F('shower', 'Shower 900×900', 6400, 4600, 180),
-    F('toilet', 'Toilet', 5300, 4700, 180),
-    F('vanity', 'Vanity 900', 4500, 3120, 0),
-    F('washer', null, 4190, 4750, 180),
-    { ...F('swing', 'Door 720', 6000, 2845, 0), d: 90, label: 'Bathroom door' },
-    win('Window 600', 5300, 5125, 180, 1500, 2050, 'Bathroom window'),
+    { id: uid(), type: 'wall', x1: 3155, y1: 2800, x2: 3155, y2: 5050, t: 90 },
+    { id: uid(), type: 'wall', x1: 3110, y1: 2845, x2: 150, y2: 2845, t: 90 },
+    F('shower', 'Shower 900×900', 600, 4600, 180),
+    F('toilet', 'Toilet', 1700, 4700, 180),
+    F('vanity', 'Vanity 900', 2500, 3120, 0),
+    F('washer', null, 2810, 4750, 180),
+    { ...F('swing', 'Door 720', 1000, 2845, 0), d: 90, flip: true, label: 'Bathroom door' },
+    win('Window 600', 1700, 5125, 180, 1500, 2050, 'Bathroom window'),
     // kitchen along the forest wall, open to the high side of the roof
-    F('fridge', 'Fridge (tall) 600', 450, 4710, 180),
-    { ...F('bench', 'Bench 600', 1250, 4750, 180), w: 1000 },
-    F('sink', 'Sink unit 800', 2150, 4750, 180),
-    F('cooktop', 'Cooktop + oven 600', 2850, 4750, 180),
-    F('bench', 'Bench 600', 3450, 4750, 180),
-    { ...win('Picture window 2400', 1950, 5125, 180, 1050, 3000), label: 'Big forest window' },
+    F('fridge', 'Fridge (tall) 600', 6550, 4710, 180),
+    { ...F('bench', 'Bench 600', 5750, 4750, 180), w: 1000 },
+    F('sink', 'Sink unit 800', 4850, 4750, 180),
+    F('cooktop', 'Cooktop + oven 600', 4150, 4750, 180),
+    F('bench', 'Bench 600', 3550, 4750, 180),
+    { ...win('Picture window 2400', 5050, 5125, 180, 1050, 3000), label: 'Big forest window' },
     // living area facing the view
-    F('slider', 'Sliding glass door 2400', 1900, 75, 0),
-    F('window', 'Window 1200', 75, 2000, 270),
-    F('sofa', 'Sofa 3-seat', 1800, 2050, 180),
-    F('coffee', 'Coffee table', 1800, 900, 0),
-    F('stove', 'Wood stove', 575, 850, 270),
+    F('slider', 'Sliding glass door 2400', 5100, 75, 0),
+    F('window', 'Window 1200', 6925, 2000, 90),
+    F('sofa', 'Sofa 3-seat', 5200, 2050, 180),
+    F('coffee', 'Coffee table', 5200, 900, 0),
+    F('stove', 'Wood stove', 6425, 850, 90),
     // ladder up to the loft edge
-    F('ladder', null, 3250, 2800, 90),
+    F('ladder', null, 3750, 2800, 270),
     // under the loft on the view side: entry and dining
-    F('swing', 'Door 820', 6925, 1400, 90, { label: 'Entry door' }),
-    F('window', 'Window 1800', 5000, 75, 0),
-    F('table', 'Dining table (4)', 5000, 1300, 0),
-    F('chair', 'Chair', 4700, 700, 0), F('chair', 'Chair', 5300, 700, 0),
-    F('chair', 'Chair', 4700, 1900, 180), F('chair', 'Chair', 5300, 1900, 180),
+    F('swing', 'Door 820', 75, 1400, 270, { label: 'Entry door', flip: true }),
+    F('window', 'Window 1800', 2000, 75, 0),
+    F('table', 'Dining table (4)', 2000, 1300, 0),
+    F('chair', 'Chair', 2300, 700, 0), F('chair', 'Chair', 1700, 700, 0),
+    F('chair', 'Chair', 2300, 1900, 180), F('chair', 'Chair', 1700, 1900, 180),
   ];
   s.levels.loft = [
-    { ...F('loftfloor', null, 5325, 2600, 0), w: 3050, d: 4900 },
-    { id: uid(), type: 'wall', x1: 3825, y1: 150, x2: 3825, y2: 2500, t: 50 },
-    { id: uid(), type: 'wall', x1: 3825, y1: 3100, x2: 3825, y2: 5050, t: 50 },
+    { ...F('loftfloor', null, 1675, 2600, 0), w: 3050, d: 4900 },
+    { id: uid(), type: 'wall', x1: 3175, y1: 150, x2: 3175, y2: 2500, t: 50 },
+    { id: uid(), type: 'wall', x1: 3175, y1: 3100, x2: 3175, y2: 5050, t: 50 },
     // bed in the high corner, head on the side wall, alongside a low forest window
-    { ...F('bed', 'Queen bed', 5835, 4285, 90), clr: { f: 500, s: 0, b: 0 } },
-    win('Window 1800', 5835, 5125, 180, 400, 1500, 'Low bed window'),
-    { ...F('unit', 'Drawers', 5400, 375, 0), w: 1800, h: 500, label: 'Low storage' },
+    { ...F('bed', 'Queen bed', 1165, 4285, 270), clr: { f: 500, s: 0, b: 0 } },
+    win('Window 1800', 1165, 5125, 180, 400, 1500, 'Low bed window'),
+    { ...F('unit', 'Drawers', 1600, 375, 0), w: 1800, h: 500, label: 'Low storage' },
   ];
   return s;
 }
