@@ -1,6 +1,6 @@
 # Tiny Home Planner
 
-A browser-based floor planner for a 7 m × 6 m tiny home: view side at the top, forest at the back.
+A browser-based floor planner for a 7 m × 5.2 m tiny home: view side at the top, forest at the back.
 Everything is drawn at real scale in millimetres.
 
 **Open it:** double-click `index.html` (no install or build), or turn on GitHub Pages for this repo.
