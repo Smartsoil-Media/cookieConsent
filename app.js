@@ -719,6 +719,7 @@ function selectionOverlay(it) {
 }
 
 function render() {
+  binEl.hidden = mode === 'section';
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.className.baseVal = `tool-${tool}${drag?.kind === 'pan' ? ' panning' : ''}`;
   if (mode === 'section') {
@@ -1087,6 +1088,12 @@ svg.addEventListener('pointerdown', (e) => {
   render();
 });
 
+/* ---------------------------------------------------------------- bin: drag an item onto it to delete */
+const binEl = $('#bin');
+const overBin = (e) => { const r = binEl.getBoundingClientRect(); return !binEl.hidden && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+const setBin = (armed, over) => { binEl.classList.toggle('armed', armed); binEl.classList.toggle('over', over); };
+binEl.addEventListener('click', () => { if (sel) doAction('del'); });
+
 svg.addEventListener('pointermove', (e) => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   const p = svgPt(e);
@@ -1125,6 +1132,7 @@ svg.addEventListener('pointermove', (e) => {
       } else {
         it.x = o.x + dx; it.y = o.y + dy; snapFixture(it, free);
       }
+      drag.overBin = overBin(e); setBin(true, drag.overBin);
       break;
     }
     case 'p1': case 'p2': {
@@ -1159,7 +1167,13 @@ svg.addEventListener('pointermove', (e) => {
 function endPointer(e) {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
+  setBin(false, false);
   if (!drag) return;
+  if (drag.kind === 'move' && drag.overBin && drag.moved) {
+    state.levels[level] = items().filter((i) => i.id !== sel); sel = null;
+    undoStack.push(drag.before); redoStack = [];
+    drag = null; commit(); return;
+  }
   if (drag.kind === 'draw') {
     const L = Math.hypot(temp.x2 - temp.x1, temp.y2 - temp.y1);
     if (L > 50) {
