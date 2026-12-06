@@ -12,7 +12,7 @@ const root = $('#root');
 /* ---------------------------------------------------------------- catalogue */
 const CATS = [
   ['bath', 'Bathroom'], ['kitchen', 'Kitchen'], ['living', 'Living'], ['sleep', 'Sleeping'],
-  ['stairs', 'Stairs & loft'], ['utility', 'Utility & structure'], ['open', 'Doors & windows'],
+  ['stairs', 'Stairs & loft'], ['utility', 'Utility & structure'], ['open', 'Doors & windows'], ['annot', 'Room names'],
 ];
 const LIB = [];
 const fx = (cat, kind, name, w, d, f = 0, s = 0, b = 0, extra = {}) =>
@@ -73,6 +73,8 @@ fx('utility', 'hws', 'Hot water cylinder', 550, 550, 0, 0, 0, { label: 'HWS' });
 fx('utility', 'column', 'Post 100×100', 100, 100, 0, 0, 0, { label: '' });
 fx('utility', 'generic', 'Generic box', 600, 600, 0, 0, 0, { label: 'Box' });
 
+fx('annot', 'room', 'Room name', 1600, 450, 0, 0, 0, { label: 'Room', nc: true });
+
 op('door', 'swing', 'Door 820', 820);
 op('door', 'swing', 'Door 720', 720);
 op('door', 'swing', 'Door 620', 620);
@@ -85,6 +87,7 @@ op('win', 'window', 'Window 1800', 1800);
 op('win', 'window', 'Picture window 2400', 2400);
 
 /* ---------------------------------------------------------------- state */
+let DIM_TICK = null; // fixed tick size (mm) when drawing sheets, else ~5 screen px
 let mode = 'plan', state, level = 'ground', sel = null, tool = 'select', drag = null, temp = null;
 let view = { x: -900, y: -1100, w: 8800, h: 8200 };
 let undoStack = [], redoStack = [];
@@ -105,7 +108,7 @@ const isOpening = (it) => it.type === 'door' || it.type === 'win';
 function blankState() {
   return normalize({ version: 1, settings: { W: 7000, D: 5200, t: 150, grid: 50 }, levels: { ground: [], loft: [] } });
 }
-const ROOF_DEFAULTS = { roofHigh: 'view', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 3500, cutY: 3000, secAxis: 'a' };
+const ROOF_DEFAULTS = { roofHigh: 'view', hHigh: 4500, hLow: 3000, loftZ: 2400, cutX: 3500, cutY: 3000, secAxis: 'a', project: 'Tiny Home', address: '', drawnBy: '', north: '' };
 function normalize(st) {
   st.settings = { ...ROOF_DEFAULTS, ...st.settings };
   st.levels.ground ||= []; st.levels.loft ||= [];
@@ -295,6 +298,8 @@ function symbol(kind, w, d, cat) {
       return R(x, y, w, d, 'f solid');
     case 'loftfloor':
       return R(x, y, w, d, 'loft');
+    case 'room':
+      return R(x, y, w, d, 'hit') + R(x, y, w, d, 'ln thin dash room-box');
     default:
       return R(x, y, w, d, f) + Ln(x, y, w / 2, d / 2, 'ln thin') + Ln(w / 2, y, x, d / 2, 'ln thin');
   }
@@ -496,7 +501,7 @@ function renderSection() {
   const near = (it) => crosses(aabb(bodyPoly(it)));
   const drawItems = (lv, z0) => {
     let out = '';
-    const list = items(lv).filter((i) => i.type === 'fx' && i.kind !== 'loftfloor').sort((a, b) => near(a) - near(b));
+    const list = items(lv).filter((i) => i.type === 'fx' && i.kind !== 'loftfloor' && i.kind !== 'room').sort((a, b) => near(a) - near(b));
     for (const it of list) {
       const b = aabb(bodyPoly(it)), cls = near(it) ? 'sec-near' : 'sec-far', [p, q] = uR(b);
       if (it.kind === 'stair' || it.kind === 'ladder') {
@@ -608,6 +613,10 @@ function itemSVG(it, flags = {}) {
   if (it.type === 'dim') return dimSVG(it.x1, it.y1, it.x2, it.y2, 'dim', idAttr);
   if (isOpening(it)) return `<g${idAttr} class="${cls}" transform="${tr}">${openingSym(it)}</g>`;
   let g = `<g${idAttr} class="${cls}" transform="${tr}">${symbol(it.kind, it.w, it.d, it.cat)}</g>`;
+  if (it.kind === 'room') {
+    const fs = Math.max(80, Math.min(it.d * 0.6, it.w / (Math.max(3, (it.label || '').length) * 0.68)));
+    return g + `<text class="label room-label" x="${r0(it.x)}" y="${r0(it.y)}" style="font-size:${r0(fs)}px">${esc((it.label || '').toUpperCase())}</text>`;
+  }
   if (opts.labels && it.label && !flags.ghost) {
     const fs = Math.max(70, Math.min(130, Math.min(it.w, it.d) * 0.2));
     let txt = it.label;
@@ -620,7 +629,7 @@ function itemSVG(it, flags = {}) {
 function dimSVG(x1, y1, x2, y2, cls, extra = '', label) {
   const L = Math.hypot(x2 - x1, y2 - y1);
   if (L < 1) return '';
-  const tk = pxToMm(5), nx = (-(y2 - y1) / L) * tk, ny = ((x2 - x1) / L) * tk;
+  const tk = DIM_TICK ?? pxToMm(5), nx = (-(y2 - y1) / L) * tk, ny = ((x2 - x1) / L) * tk;
   let ang = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI;
   if (ang > 90 || ang <= -90) ang += 180;
   const mx = (x1 + x2) / 2, my = (y1 + y2) / 2;
@@ -858,7 +867,7 @@ function renderProps() {
   } else {
     $('#propTitle').textContent = it.label || it.kind;
     h += `<label class="full">Label<input type="text" data-k="label" value="${esc(it.label)}"></label>`;
-    h += `<div class="grid2">${num('Width', 'w', it.w)}${num('Depth', 'd', it.d)}${num('Centre X', 'x', it.x)}${num('Centre Y', 'y', it.y)}${num('Rotation °', 'rot', it.rot, 15)}${['loftfloor', 'ladder', 'stair', 'spiral'].includes(it.kind) ? '' : num('Height', 'h', itemH(it), 50)}</div>`;
+    h += `<div class="grid2">${num('Width', 'w', it.w)}${num('Depth', 'd', it.d)}${num('Centre X', 'x', it.x)}${num('Centre Y', 'y', it.y)}${num('Rotation °', 'rot', it.rot, 15)}${['loftfloor', 'ladder', 'stair', 'spiral', 'room'].includes(it.kind) ? '' : num('Height', 'h', itemH(it), 50)}</div>`;
     if (!it.nc) {
       h += `<p class="tip" style="margin:10px 0 4px"><b>Clearance zone</b> (mm)</p><div class="grid2">${num('In front', 'clr.f', it.clr?.f || 0)}${num('Each side', 'clr.s', it.clr?.s || 0)}${num('Behind', 'clr.b', it.clr?.b || 0)}</div>`;
     }
@@ -961,9 +970,13 @@ function redo() { if (!redoStack.length) return; undoStack.push(JSON.stringify(s
 function syncSettings() {
   const { W, D, t, grid } = S();
   $('#sW').value = W; $('#sD').value = D; $('#sT').value = t; $('#sG').value = grid;
+  $('#sPN').value = S().project || ''; $('#sPA').value = S().address || ''; $('#sPD').value = S().drawnBy || ''; $('#sNorth').value = S().north ?? '';
   $('#sRH').value = S().roofHigh; $('#sHH').value = S().hHigh; $('#sHL').value = S().hLow; $('#sLZ').value = S().loftZ;
 }
 $('#sRH').addEventListener('change', (e) => { checkpoint(); S().roofHigh = e.target.value; commit(); });
+for (const [id, key] of [['sPN', 'project'], ['sPA', 'address'], ['sPD', 'drawnBy'], ['sNorth', 'north']]) {
+  $('#' + id).addEventListener('change', (e) => { checkpoint(); S()[key] = e.target.value; commit(); });
+}
 for (const [id, key] of [['sW', 'W'], ['sD', 'D'], ['sT', 't'], ['sG', 'grid'], ['sHH', 'hHigh'], ['sHL', 'hLow'], ['sLZ', 'loftZ']]) {
   $('#' + id).addEventListener('change', (e) => {
     const v = parseFloat(e.target.value);
@@ -1332,6 +1345,7 @@ const closeMenu = () => $('.menu').removeAttribute('open');
 $('#mNew').onclick = () => { closeMenu(); if (!confirm('Start a blank plan? (You can undo this.)')) return; checkpoint(); state = blankState(); sel = null; commit(); fit(); };
 $('#mExample').onclick = () => { closeMenu(); checkpoint(); state = exampleState(); sel = null; level = 'ground'; commit(); fit(); };
 $('#mMirror').onclick = () => { closeMenu(); checkpoint(); mirrorPlan(state); sel = null; commit(); fit(); };
+$('#mDraw').onclick = () => { closeMenu(); exportDrawings(); };
 $('#mExport').onclick = () => {
   closeMenu();
   download(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }), 'tiny-home-plan.json');
@@ -1439,6 +1453,10 @@ function exampleState() {
     F('table', 'Dining table (4)', 2000, 1300, 0),
     F('chair', 'Chair', 2300, 700, 0), F('chair', 'Chair', 1700, 700, 0),
     F('chair', 'Chair', 2300, 1900, 180), F('chair', 'Chair', 1700, 1900, 180),
+    { ...F('room', null, 2100, 3640, 0), label: 'Bath', w: 1000 },
+    { ...F('room', null, 1650, 2380, 0), label: 'Entry / dining', w: 2400 },
+    { ...F('room', null, 3950, 1350, 0), label: 'Living', w: 1300 },
+    { ...F('room', null, 5000, 3950, 0), label: 'Kitchen', w: 1600 },
   ];
   s.levels.loft = [
     { ...F('loftfloor', null, 1675, 2600, 0), w: 3050, d: 4900 },
@@ -1448,6 +1466,7 @@ function exampleState() {
     { ...F('bed', 'Queen bed', 1165, 4285, 270), clr: { f: 500, s: 0, b: 0 } },
     win('Window 1800', 1165, 5125, 180, 400, 1500, 'Low bed window'),
     { ...F('unit', 'Drawers', 1600, 375, 0), w: 1800, h: 500, label: 'Low storage' },
+    { ...F('room', null, 1650, 2000, 0), label: 'Loft', w: 1200 },
   ];
   return s;
 }
