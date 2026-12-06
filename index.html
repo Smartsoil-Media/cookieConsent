@@ -4,11 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Tiny Home Planner</title>
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 </head>
 <body>
 <header>
-  <div class="brand">⌂ Tiny Home Planner <span class="ver">v9</span></div>
+  <div class="brand">⌂ Tiny Home Planner <span class="ver">v10</span></div>
   <div class="seg" id="levels">
     <button data-level="ground">Ground</button>
     <button data-level="loft">Loft</button>
@@ -40,6 +40,7 @@
       <hr>
       <button id="mExport">Export plan (.json)</button>
       <button id="mImport">Import plan (.json)</button>
+      <button id="mDraw">Export drawings (A3 PDF)</button>
       <button id="mPng">Save image (.png)</button>
       <button id="mPrint">Print</button>
     </div>
@@ -79,6 +80,8 @@
         .bad .f, .bad .loft { fill: #fde2e2 !important; stroke: #d92d20; stroke-width: 2; }
         .clr { fill: rgba(37,99,235,.07); stroke: rgba(37,99,235,.45); stroke-width: 1; stroke-dasharray: 3 3; }
         .clr.warn { fill: rgba(245,158,11,.22); stroke: #d97706; }
+        .room-label { font-weight: 700; letter-spacing: 8px; fill: #374151 !important; }
+        .room-box { stroke: #9ca3af; }
         .label { font-size: 110px; fill: #1f2430; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 3px; pointer-events: none; }
         .dim line, .dim path { stroke: #c2410c; stroke-width: 1; fill: none; }
         .dim text { font-size: 105px; fill: #c2410c; text-anchor: middle; dominant-baseline: central; paint-order: stroke; stroke: #fff; stroke-width: 4px; }
@@ -147,6 +150,13 @@
         <label>Snap grid mm<input type="number" id="sG" step="10"></label>
       </div>
       <p class="tip">Size is measured to the outside of the walls.</p>
+      <p class="tip" style="margin-bottom:6px"><b>Drawing title block</b></p>
+      <label class="full">Project name<input type="text" id="sPN"></label>
+      <label class="full">Site address<input type="text" id="sPA"></label>
+      <div class="grid2">
+        <label>Drawn by<input type="text" id="sPD"></label>
+        <label>North on plan<select id="sNorth"><option value="">Not set</option><option value="0">Up (view)</option><option value="45">Up-right</option><option value="90">Right</option><option value="135">Down-right</option><option value="180">Down (forest)</option><option value="225">Down-left</option><option value="270">Left</option><option value="315">Up-left</option></select></label>
+      </div>
       <p class="tip" style="margin-bottom:6px"><b>Skillion roof</b> (inside heights, floor to ceiling)</p>
       <div class="grid2">
         <label>High side<select id="sRH"><option value="view">View wall</option><option value="forest">Forest wall</option><option value="left">Left wall (on plan)</option><option value="right">Right wall (on plan)</option></select></label>
@@ -174,6 +184,7 @@
 
 <footer id="status"></footer>
 <input type="file" id="importFile" accept=".json,application/json" hidden>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
+<script src="drawing.js?v=10"></script>
 </body>
 </html>

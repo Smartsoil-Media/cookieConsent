@@ -18,6 +18,9 @@ Everything is drawn at real scale in millimetres.
 - **Measure** tool to add your own dimensions.
 - Snaps to walls, other objects and the grid (hold **Alt** to turn snapping off). Doors and windows snap onto walls.
 - Undo/redo, auto-save in the browser, JSON export/import, PNG export, print.
+- **Drawing set (File → Export drawings):** A3 sheets at 1:50 in black linework: ground floor plan, loft plan and sections, with dimension chains (openings, internal walls, overall), door/window tags and schedule, room names, section markers, areas, heights and a title block. Print it as a PDF at 100 % to keep the scale true. Set the project name, address, drawn-by and north direction in *House settings*.
+- **Room names:** drop a *Room name* from the library and type the name; it shows on the plan and the drawings.
+- **Bin:** drag an item onto the bin to delete it. **File → Mirror left ↔ right** flips the whole plan.
 
 ## Shortcuts
 V / W / M: select / wall / measure · R: rotate 90° · Del: delete · Ctrl+D: duplicate · arrows: nudge · Ctrl+Z / Ctrl+Y: undo / redo · F: fit · scroll: zoom · drag empty space: pan.
