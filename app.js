@@ -25,6 +25,7 @@ fx('bath', 'composting', 'Composting toilet', 500, 650, 600, 150, 0);
 fx('bath', 'shower', 'Shower 800×800', 800, 800, 600, 0, 0, { label: 'Shower' });
 fx('bath', 'shower', 'Shower 900×900', 900, 900, 600, 0, 0, { label: 'Shower' });
 fx('bath', 'shower', 'Shower 1200×900', 1200, 900, 600, 0, 0, { label: 'Shower' });
+fx('bath', 'walkin', 'Walk-in shower 2400×1170', 2400, 1170, 0, 0, 0, { label: 'Walk-in shower' });
 fx('bath', 'bath', 'Bath 1500', 1500, 700, 600);
 fx('bath', 'vanity', 'Vanity 600', 600, 450, 700, 0, 0, { label: 'Vanity' });
 fx('bath', 'vanity', 'Vanity 900', 900, 460, 700, 0, 0, { label: 'Vanity' });
@@ -212,6 +213,12 @@ function symbol(kind, w, d, cat) {
       return R(x, y, w, d, f, 80) + E(0, 40, w * 0.3, d * 0.28) + R(-w * 0.3, y + 30, w * 0.6, d * 0.15, 'ln thin', 20);
     case 'shower':
       return R(x, y, w, d, f) + R(x + 40, y + 40, w - 80, d - 80) + Ln(x + 40, y + 40, -w / 2 + w - 40, d / 2 - 40, 'ln thin') + Ln(w / 2 - 40, y + 40, x + 40, d / 2 - 40, 'ln thin') + C(0, 0, 45);
+    case 'walkin': {
+      // tiled floor, linear drain along the back, fixed glass screen on half the front, open entry on the other half
+      const g = Math.min(w * 0.5, w - 600);
+      return R(x, y, w, d, f) + Ln(x + 60, y + 90, w / 2 - 60, y + 90, 'ln') + Ln(x + 60, y + 120, w / 2 - 60, y + 120, 'ln thin') +
+        R(w / 2 - g, d / 2 - 20, g, 20, 'glass') + C(w / 2 - Math.min(300, w / 4), y + 160, 70) + C(w / 2 - Math.min(300, w / 4), y + 160, 18);
+    }
     case 'bath':
       return R(x, y, w, d, f, 30) + R(x + 60, y + 60, w - 120, d - 120, 'ln', Math.min(220, d / 3)) + C(x + 180, 0, 35);
     case 'vanity':
@@ -293,7 +300,14 @@ function symbol(kind, w, d, cat) {
   }
 }
 
+// Doors and windows sit in a thin wall, so give placed ones a generous invisible grab area (incl. a door's swing).
 function openingSym(it) {
+  const core = openingCore(it);
+  if (!it.id) return core;
+  const pad = Math.max(120, pxToMm(18)), swing = it.kind === 'swing' ? it.w : 0;
+  return R(-it.w / 2, -it.d / 2 - pad, it.w, it.d + pad + Math.max(pad, swing), 'hit') + core;
+}
+function openingCore(it) {
   const { w, d } = it, x = -w / 2, y = -d / 2;
   let s = R(x, y - 2, w, d + 4, 'cut') + Ln(x, y, x, d / 2, 'ln') + Ln(w / 2, y, w / 2, d / 2, 'ln');
   if (it.type === 'win') {
@@ -712,6 +726,7 @@ function selectionOverlay(it) {
 }
 
 function render() {
+  binEl.hidden = mode === 'section';
   svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
   svg.className.baseVal = `tool-${tool}${drag?.kind === 'pan' ? ' panning' : ''}`;
   if (mode === 'section') {
@@ -976,6 +991,11 @@ function snapFixture(it, free) {
   it.y += dy ?? snapG(bb.y1) - bb.y1;
 }
 
+function onWall(op, wl) {
+  const dx = wl.x2 - wl.x1, dy = wl.y2 - wl.y1, L2 = dx * dx + dy * dy || 1;
+  const u = ((op.x - wl.x1) * dx + (op.y - wl.y1) * dy) / L2;
+  return u >= 0 && u <= 1 && Math.hypot(op.x - (wl.x1 + u * dx), op.y - (wl.y1 + u * dy)) <= (wl.t || 90) / 2 + 20;
+}
 function wallLines() {
   const { W, D, t } = S(), h = t / 2;
   const lines = [
@@ -1072,6 +1092,8 @@ svg.addEventListener('pointerdown', (e) => {
     sel = t.dataset.id;
     const cur = getItem(sel);
     drag = { kind: 'move', start: p, orig: clone(cur), before: JSON.stringify(state), moved: false };
+    // doors and windows in a wall travel with it
+    if (cur.type === 'wall') drag.attached = items().filter((o) => isOpening(o) && onWall(o, cur)).map((o) => ({ id: o.id, x: o.x, y: o.y }));
     render(); renderProps();
     return;
   }
@@ -1079,6 +1101,12 @@ svg.addEventListener('pointerdown', (e) => {
   drag = { kind: 'pan', sx: e.clientX, sy: e.clientY, v: { ...view } };
   render();
 });
+
+/* ---------------------------------------------------------------- bin: drag an item onto it to delete */
+const binEl = $('#bin');
+const overBin = (e) => { const r = binEl.getBoundingClientRect(); return !binEl.hidden && e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom; };
+const setBin = (armed, over) => { binEl.classList.toggle('armed', armed); binEl.classList.toggle('over', over); };
+binEl.addEventListener('click', () => { if (sel) doAction('del'); });
 
 svg.addEventListener('pointermove', (e) => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -1113,11 +1141,13 @@ svg.addEventListener('pointermove', (e) => {
       if ('x1' in o) {
         const g = free ? { x: dx, y: dy } : { x: snapG(dx), y: snapG(dy) };
         it.x1 = o.x1 + g.x; it.y1 = o.y1 + g.y; it.x2 = o.x2 + g.x; it.y2 = o.y2 + g.y;
+        for (const a of drag.attached || []) { const op = getItem(a.id); if (op) { op.x = a.x + g.x; op.y = a.y + g.y; } }
       } else if (isOpening(it)) {
         snapOpening(it, o.x + dx, o.y + dy, free);
       } else {
         it.x = o.x + dx; it.y = o.y + dy; snapFixture(it, free);
       }
+      drag.overBin = overBin(e); setBin(true, drag.overBin);
       break;
     }
     case 'p1': case 'p2': {
@@ -1152,7 +1182,13 @@ svg.addEventListener('pointermove', (e) => {
 function endPointer(e) {
   pointers.delete(e.pointerId);
   if (pointers.size < 2) pinch = null;
+  setBin(false, false);
   if (!drag) return;
+  if (drag.kind === 'move' && drag.overBin && drag.moved) {
+    state.levels[level] = items().filter((i) => i.id !== sel); sel = null;
+    undoStack.push(drag.before); redoStack = [];
+    drag = null; commit(); return;
+  }
   if (drag.kind === 'draw') {
     const L = Math.hypot(temp.x2 - temp.x1, temp.y2 - temp.y1);
     if (L > 50) {
@@ -1375,11 +1411,12 @@ function exampleState() {
     // bathroom under the loft, forest-side corner
     { id: uid(), type: 'wall', x1: 3155, y1: 2800, x2: 3155, y2: 5050, t: 90 },
     { id: uid(), type: 'wall', x1: 3110, y1: 2845, x2: 150, y2: 2845, t: 90 },
-    F('shower', 'Shower 900×900', 600, 4600, 180),
-    F('toilet', 'Toilet', 1700, 4700, 180),
-    F('vanity', 'Vanity 900', 2500, 3120, 0),
-    F('washer', null, 2810, 4750, 180),
-    { ...F('swing', 'Door 720', 1000, 2845, 0), d: 90, flip: true, label: 'Bathroom door' },
+    // walk-in shower 2400 x 1170 in the forest-left corner, glass screen at the left, open entry on the right
+    F('walkin', null, 1350, 4465, 180),
+    { ...F('toilet', 'Toilet', 500, 3300, 270), clr: { f: 600, s: 150, b: 0 } },
+    { ...F('swing', 'Door 720', 1210, 2845, 0), d: 90, flip: true, label: 'Bathroom door' },
+    { ...F('vanity', 'Vanity 900', 2050, 3120, 0), clr: { f: 500, s: 0, b: 0 } },
+    { ...F('washer', null, 2805, 3190, 0), clr: { f: 390, s: 0, b: 0 } },
     win('Window 600', 1700, 5125, 180, 1500, 2050, 'Bathroom window'),
     // kitchen along the forest wall, open to the high side of the roof
     F('fridge', 'Fridge (tall) 600', 6550, 4710, 180),
