@@ -300,7 +300,14 @@ function symbol(kind, w, d, cat) {
   }
 }
 
+// Doors and windows sit in a thin wall, so give placed ones a generous invisible grab area (incl. a door's swing).
 function openingSym(it) {
+  const core = openingCore(it);
+  if (!it.id) return core;
+  const pad = Math.max(120, pxToMm(18)), swing = it.kind === 'swing' ? it.w : 0;
+  return R(-it.w / 2, -it.d / 2 - pad, it.w, it.d + pad + Math.max(pad, swing), 'hit') + core;
+}
+function openingCore(it) {
   const { w, d } = it, x = -w / 2, y = -d / 2;
   let s = R(x, y - 2, w, d + 4, 'cut') + Ln(x, y, x, d / 2, 'ln') + Ln(w / 2, y, w / 2, d / 2, 'ln');
   if (it.type === 'win') {
@@ -984,6 +991,11 @@ function snapFixture(it, free) {
   it.y += dy ?? snapG(bb.y1) - bb.y1;
 }
 
+function onWall(op, wl) {
+  const dx = wl.x2 - wl.x1, dy = wl.y2 - wl.y1, L2 = dx * dx + dy * dy || 1;
+  const u = ((op.x - wl.x1) * dx + (op.y - wl.y1) * dy) / L2;
+  return u >= 0 && u <= 1 && Math.hypot(op.x - (wl.x1 + u * dx), op.y - (wl.y1 + u * dy)) <= (wl.t || 90) / 2 + 20;
+}
 function wallLines() {
   const { W, D, t } = S(), h = t / 2;
   const lines = [
@@ -1080,6 +1092,8 @@ svg.addEventListener('pointerdown', (e) => {
     sel = t.dataset.id;
     const cur = getItem(sel);
     drag = { kind: 'move', start: p, orig: clone(cur), before: JSON.stringify(state), moved: false };
+    // doors and windows in a wall travel with it
+    if (cur.type === 'wall') drag.attached = items().filter((o) => isOpening(o) && onWall(o, cur)).map((o) => ({ id: o.id, x: o.x, y: o.y }));
     render(); renderProps();
     return;
   }
@@ -1127,6 +1141,7 @@ svg.addEventListener('pointermove', (e) => {
       if ('x1' in o) {
         const g = free ? { x: dx, y: dy } : { x: snapG(dx), y: snapG(dy) };
         it.x1 = o.x1 + g.x; it.y1 = o.y1 + g.y; it.x2 = o.x2 + g.x; it.y2 = o.y2 + g.y;
+        for (const a of drag.attached || []) { const op = getItem(a.id); if (op) { op.x = a.x + g.x; op.y = a.y + g.y; } }
       } else if (isOpening(it)) {
         snapOpening(it, o.x + dx, o.y + dy, free);
       } else {
