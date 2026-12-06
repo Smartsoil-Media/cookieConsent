@@ -25,6 +25,7 @@ fx('bath', 'composting', 'Composting toilet', 500, 650, 600, 150, 0);
 fx('bath', 'shower', 'Shower 800×800', 800, 800, 600, 0, 0, { label: 'Shower' });
 fx('bath', 'shower', 'Shower 900×900', 900, 900, 600, 0, 0, { label: 'Shower' });
 fx('bath', 'shower', 'Shower 1200×900', 1200, 900, 600, 0, 0, { label: 'Shower' });
+fx('bath', 'walkin', 'Walk-in shower 2400×1170', 2400, 1170, 0, 0, 0, { label: 'Walk-in shower' });
 fx('bath', 'bath', 'Bath 1500', 1500, 700, 600);
 fx('bath', 'vanity', 'Vanity 600', 600, 450, 700, 0, 0, { label: 'Vanity' });
 fx('bath', 'vanity', 'Vanity 900', 900, 460, 700, 0, 0, { label: 'Vanity' });
@@ -212,6 +213,12 @@ function symbol(kind, w, d, cat) {
       return R(x, y, w, d, f, 80) + E(0, 40, w * 0.3, d * 0.28) + R(-w * 0.3, y + 30, w * 0.6, d * 0.15, 'ln thin', 20);
     case 'shower':
       return R(x, y, w, d, f) + R(x + 40, y + 40, w - 80, d - 80) + Ln(x + 40, y + 40, -w / 2 + w - 40, d / 2 - 40, 'ln thin') + Ln(w / 2 - 40, y + 40, x + 40, d / 2 - 40, 'ln thin') + C(0, 0, 45);
+    case 'walkin': {
+      // tiled floor, linear drain along the back, fixed glass screen on half the front, open entry on the other half
+      const g = Math.min(w * 0.5, w - 600);
+      return R(x, y, w, d, f) + Ln(x + 60, y + 90, w / 2 - 60, y + 90, 'ln') + Ln(x + 60, y + 120, w / 2 - 60, y + 120, 'ln thin') +
+        R(w / 2 - g, d / 2 - 20, g, 20, 'glass') + C(w / 2 - Math.min(300, w / 4), y + 160, 70) + C(w / 2 - Math.min(300, w / 4), y + 160, 18);
+    }
     case 'bath':
       return R(x, y, w, d, f, 30) + R(x + 60, y + 60, w - 120, d - 120, 'ln', Math.min(220, d / 3)) + C(x + 180, 0, 35);
     case 'vanity':
@@ -1375,11 +1382,12 @@ function exampleState() {
     // bathroom under the loft, forest-side corner
     { id: uid(), type: 'wall', x1: 3155, y1: 2800, x2: 3155, y2: 5050, t: 90 },
     { id: uid(), type: 'wall', x1: 3110, y1: 2845, x2: 150, y2: 2845, t: 90 },
-    F('shower', 'Shower 900×900', 600, 4600, 180),
-    F('toilet', 'Toilet', 1700, 4700, 180),
-    F('vanity', 'Vanity 900', 2500, 3120, 0),
-    F('washer', null, 2810, 4750, 180),
-    { ...F('swing', 'Door 720', 1000, 2845, 0), d: 90, flip: true, label: 'Bathroom door' },
+    // walk-in shower 2400 x 1170 in the forest-left corner, glass screen at the left, open entry on the right
+    F('walkin', null, 1350, 4465, 180),
+    { ...F('toilet', 'Toilet', 500, 3300, 270), clr: { f: 600, s: 150, b: 0 } },
+    { ...F('swing', 'Door 720', 1210, 2845, 0), d: 90, flip: true, label: 'Bathroom door' },
+    { ...F('vanity', 'Vanity 900', 2050, 3120, 0), clr: { f: 500, s: 0, b: 0 } },
+    { ...F('washer', null, 2805, 3190, 0), clr: { f: 390, s: 0, b: 0 } },
     win('Window 600', 1700, 5125, 180, 1500, 2050, 'Bathroom window'),
     // kitchen along the forest wall, open to the high side of the roof
     F('fridge', 'Fridge (tall) 600', 6550, 4710, 180),
